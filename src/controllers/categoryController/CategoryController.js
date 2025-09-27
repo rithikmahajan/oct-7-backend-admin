@@ -5,6 +5,18 @@ const { deleteFileFromS3 } = require("../../utils/S3");
 // ✅ Create a new category
 exports.createCategory = async (req, res, newCategoryId) => {
   try {
+    console.log("CONTROLLER - Creating category with data:", {
+      name: req.body.name,
+      description: req.body.description,
+      imageUrl: req.body.imageUrl,
+      categoryId: newCategoryId
+    });
+
+    // Validate required fields
+    if (!req.body.name || !req.body.name.trim()) {
+      return res.status(400).json(ApiResponse(null, "Category name is required", false, 400));
+    }
+
     // Ensure image URL is provided (uploaded to S3 beforehand)
     if (!req.body.imageUrl) {
       return res.status(400).json(ApiResponse(null, "Image is required", false, 400));
@@ -13,15 +25,22 @@ exports.createCategory = async (req, res, newCategoryId) => {
     // Create and save the new category
     const newCategory = new Category({
       _id: newCategoryId, // ID generated beforehand and passed to this function
-      name: req.body.name,
-      description: req.body.description,
+      name: req.body.name.trim(),
+      description: req.body.description ? req.body.description.trim() : '',
       imageUrl: req.body.imageUrl, // S3 image URL
     });
 
-    await newCategory.save();
-    res.status(201).json(ApiResponse(newCategory, "Category created successfully", true, 201));
+    const savedCategory = await newCategory.save();
+    console.log("CONTROLLER - Category created successfully:", savedCategory);
+    res.status(201).json(ApiResponse(savedCategory, "Category created successfully", true, 201));
   } catch (err) {
-    console.error(err);
+    console.error("CONTROLLER - Create category error:", err);
+    
+    // Handle duplicate key error
+    if (err.code === 11000) {
+      return res.status(400).json(ApiResponse(null, "Category name already exists", false, 400));
+    }
+    
     res.status(500).json(ApiResponse(null, err.message, false, 500));
   }
 };

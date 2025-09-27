@@ -1,1307 +1,1934 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import ErrorMonitorWidget from '../components/ErrorMonitorWidget';
-import NetworkCallMonitor from '../components/NetworkCallMonitor';
-import { useDebounce } from '../hooks/useDebounce';
 import {
   Search,
   Filter,
   Plus,
+  Eye,
   Edit,
   Trash2,
-  List,
-  ChevronLeft,
-  ChevronRight,
-  ChevronDown,
-  RefreshCw,
+  MoreHorizontal,
   Download,
   Upload,
+  RefreshCw,
+  Image,
+  Video,
+  Camera,
+  Calendar,
   CheckCircle,
   XCircle,
   Clock,
   AlertCircle,
-  Package,
-  Star,
-  Heart,
-  ShoppingCart,
-  TrendingUp,
-  Calendar,
-  MapPin,
-  Layers,
-  Copy,
-  Tag,
+  Settings,
   Target,
   Users,
-  ExternalLink,
-  Move
+  Star,
+  TrendingUp
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+
+// Import Redux actions
 import {
-  fetchItems as fetchProducts,
-  deleteItem as deleteProduct,
-  updateItem as updateProduct,
-  updateItemStatus as updateProductStatus,
-  fetchItemsByStatus as fetchProductsByStatus,
-  selectItemsItems as selectProductsItems,
-  selectItemsLoading as selectProductsLoading,
-  selectItemsError as selectProductsError,
+  fetchProducts,
+  fetchProductsByStatus,
+  updateProductStatus,
+  updateDraftConfiguration,
+  deleteProduct,
+  uploadProductImages,
+  uploadProductVideos,
+  deleteProductImage,
+  deleteProductVideo,
+  updateRecommendationSettings,
+  bulkUpdateProductSettings,
   clearError,
-  clearSuccessMessage
-} from '../store/slices/itemSlice';
-import {
-  fetchCategories,
-  selectCategories
-} from '../store/slices/categoriesSlice';
-import {
-  fetchSubCategories,
-  selectSubCategories
-} from '../store/slices/subCategoriesSlice';
-import DeleteConfirmationModal from '../components/DeleteConfirmationModal';
-import LoadingSpinner from '../components/LoadingSpinner';
-
-// Status color mapping
-const getStatusColor = (status) => {
-  switch (status?.toLowerCase()) {
-    case 'published':
-    case 'active':
-      return 'bg-green-100 text-green-800 border-green-300';
-    case 'draft':
-      return 'bg-yellow-100 text-yellow-800 border-yellow-300';
-    case 'inactive':
-    case 'disabled':
-      return 'bg-red-100 text-red-800 border-red-300';
-    case 'scheduled':
-      return 'bg-blue-100 text-blue-800 border-blue-300';
-    default:
-      return 'bg-gray-100 text-gray-800 border-gray-300';
-  }
-};
-
-// Stock status component
-const StockStatus = ({ sizes, variants, stockSizeOption }) => {
-  const totalStock = useMemo(() => {
-    if (stockSizeOption === 'sizes' && sizes?.length) {
-      return sizes.reduce((total, size) => total + (size.quantity || size.stock || 0), 0);
-    } else if (stockSizeOption === 'variants' && variants?.length) {
-      return variants.reduce((total, variant) => {
-        if (variant.sizes?.length) {
-          return total + variant.sizes.reduce((vTotal, size) => vTotal + (size.quantity || size.stock || 0), 0);
-        }
-        return total;
-      }, 0);
-    }
-    return 0;
-  }, [sizes, variants, stockSizeOption]);
-
-  const stockStatus = useMemo(() => {
-    if (totalStock === 0) return { label: 'Out of Stock', color: 'text-red-600', bg: 'bg-red-50' };
-    if (totalStock <= 5) return { label: 'Low Stock', color: 'text-yellow-600', bg: 'bg-yellow-50' };
-    return { label: 'In Stock', color: 'text-green-600', bg: 'bg-green-50' };
-  }, [totalStock]);
-
-  return (
-    <div className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${stockStatus.bg} ${stockStatus.color}`}>
-      <Package className="w-3 h-3 mr-1" />
-      {stockStatus.label} ({totalStock})
-    </div>
-  );
-};
+  clearSuccess,
+  setFilters,
+  selectProducts,
+  selectProductsLoading,
+  selectProductsError,
+  selectProductsSuccess,
+  selectProductsPagination,
+  selectProductsFilters
+} from '../store/slices/newProductSlice';
 
 const ItemManagement = () => {
-  const dispatch = useDispatch();
   const navigate = useNavigate();
-
+  const dispatch = useDispatch();
+  
   // Redux state
-  const items = useSelector(selectProductsItems);
+  const products = useSelector(selectProducts);
   const loading = useSelector(selectProductsLoading);
   const error = useSelector(selectProductsError);
-  const categories = useSelector(selectCategories);
-  const subCategories = useSelector(selectSubCategories);
+  const success = useSelector(selectProductsSuccess);
+  const pagination = useSelector(selectProductsPagination);
+  const filters = useSelector(selectProductsFilters);
 
   // Local state
-  const [filters, setFilters] = useState({
-    search: '',
-    category: '',
-    subCategory: '',
-    status: '',
-    priceRange: { min: '', max: '' },
-    stockStatus: '',
-    returnable: ''
-  });
+  const [activeTab, setActiveTab] = useState('draft');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedProducts, setSelectedProducts] = useState([]);
+  const [showImageModal, setShowImageModal] = useState(false);
+  const [showVideoModal, setShowVideoModal] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  
+  // New modal states
+  const [showRecommendationModal, setShowRecommendationModal] = useState(false);
+  const [showProductManagementModal, setShowProductManagementModal] = useState(false);
 
-  const [sortBy, setSortBy] = useState('name');
-  const [sortOrder, setSortOrder] = useState('asc');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(20);
-  const [selectedItems, setSelectedItems] = useState([]);
-  const [showFilters, setShowFilters] = useState(false);
-  const [viewMode, setViewMode] = useState('table');
-  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-  const [itemToDelete, setItemToDelete] = useState(null);
-  const [bulkAction, setBulkAction] = useState('');
+  // Ensure products is always an array
+  const safeProducts = Array.isArray(products) ? products : [];
 
-  // Dropdown states for new management sections
-  const [showRecommendations, setShowRecommendations] = useState(false);
-  const [showRecommendationSettings, setShowRecommendationSettings] = useState(false);
-  const [showProductManagement, setShowProductManagement] = useState(false);
-  const [showStatusManagement, setShowStatusManagement] = useState(false);
-  const [selectedProductForEdit, setSelectedProductForEdit] = useState(null);
+  console.log('🔍 Component render - safeProducts:', safeProducts);
+  console.log('🔍 Component render - safeProducts length:', safeProducts.length);
+  if (safeProducts.length > 0) {
+    console.log('🔍 First product structure:', safeProducts[0]);
+  }
 
-  // Recommendation settings
-  const [recommendationType, setRecommendationType] = useState('');
-
-  // Status loading state
-  const [statusLoading, setStatusLoading] = useState({});
-
-  // Debounced search term
-  const debouncedSearchTerm = useDebounce(filters.search, 300);
-
-  // Initialize data - CLEAN EFFECT WITH NO PROBLEMATIC DEPENDENCIES
+  // Load products on component mount and tab change
   useEffect(() => {
-    console.log('🔄 ItemManagement: Initial data load');
-    
-    const initializeData = async () => {
+    const loadProducts = async () => {
       try {
-        await Promise.all([
-          dispatch(fetchProducts({ page: 1, limit: itemsPerPage })).unwrap(),
-          dispatch(fetchCategories()).unwrap(),
-          dispatch(fetchSubCategories()).unwrap()
-        ]);
+        let result;
+        if (activeTab === 'all') {
+          result = await dispatch(fetchProducts({ page: 1, limit: 10, search: searchTerm })).unwrap();
+        } else {
+          result = await dispatch(fetchProductsByStatus({ 
+            status: activeTab, 
+            params: { page: 1, limit: 10, search: searchTerm } 
+          })).unwrap();
+        }
+        console.log('🔍 Products loaded:', result);
+        console.log('🔍 Products from Redux:', products);
       } catch (error) {
-        console.error('Error initializing data:', error);
+        console.error('Failed to load products:', error);
       }
     };
 
-    initializeData();
-  }, []); // Only run once on mount
+    loadProducts();
+  }, [dispatch, activeTab, searchTerm]);
 
-  // Handle search changes - SEPARATE EFFECT FOR SEARCH
+  // Handle search with debounce
   useEffect(() => {
-    if (debouncedSearchTerm !== undefined) {
-      console.log('🔍 Search term changed:', debouncedSearchTerm);
-      handleSearch();
-    }
-  }, [debouncedSearchTerm]);
-
-  // Handle pagination changes - SEPARATE EFFECT FOR PAGINATION
-  useEffect(() => {
-    console.log('📄 Page changed:', currentPage);
-    fetchItemsForCurrentPage();
-  }, [currentPage, itemsPerPage]);
-
-  // Fetch items for current page
-  const fetchItemsForCurrentPage = useCallback(async () => {
-    try {
-      await dispatch(fetchProducts({
-        page: currentPage,
-        limit: itemsPerPage,
-        search: debouncedSearchTerm,
-        category: filters.category,
-        subCategory: filters.subCategory,
-        status: filters.status
-      })).unwrap();
-    } catch (error) {
-      console.error('Error fetching items:', error);
-    }
-  }, [currentPage, itemsPerPage, debouncedSearchTerm, filters.category, filters.subCategory, filters.status]);
-
-  // Handle search
-  const handleSearch = useCallback(async () => {
-    if (currentPage !== 1) {
-      setCurrentPage(1);
-      return; // Let the pagination effect handle the fetch
-    }
-    
-    try {
-      await dispatch(fetchProducts({
-        page: 1,
-        limit: itemsPerPage,
-        search: debouncedSearchTerm,
-        category: filters.category,
-        subCategory: filters.subCategory,
-        status: filters.status
-      })).unwrap();
-    } catch (error) {
-      console.error('Error searching items:', error);
-    }
-  }, [debouncedSearchTerm, filters.category, filters.subCategory, filters.status, itemsPerPage, currentPage]);
-
-  // Handle filter changes
-  const handleFilterChange = useCallback((filterType, value) => {
-    setFilters(prev => ({
-      ...prev,
-      [filterType]: value
-    }));
-    setCurrentPage(1);
-  }, []);
-
-  // Clear all filters
-  const clearFilters = useCallback(() => {
-    setFilters({
-      search: '',
-      category: '',
-      subCategory: '',
-      status: '',
-      priceRange: { min: '', max: '' },
-      stockStatus: '',
-      returnable: ''
-    });
-    setCurrentPage(1);
-  }, []);
-
-  // Handle item selection
-  const handleItemSelect = useCallback((itemId) => {
-    setSelectedItems(prev => {
-      if (prev.includes(itemId)) {
-        return prev.filter(id => id !== itemId);
+    const timer = setTimeout(() => {
+      if (activeTab === 'all') {
+        dispatch(fetchProducts({ page: 1, limit: 10, search: searchTerm }));
       } else {
-        return [...prev, itemId];
+        dispatch(fetchProductsByStatus({ 
+          status: activeTab, 
+          params: { page: 1, limit: 10, search: searchTerm } 
+        }));
       }
-    });
-  }, []);
+    }, 500);
 
-  // Handle select all
-  const handleSelectAll = useCallback(() => {
-    if (selectedItems.length === items.length) {
-      setSelectedItems([]);
-    } else {
-      setSelectedItems(items.map(item => item._id));
-    }
-  }, [selectedItems.length, items]);
-
-  // Handle delete item
-  const handleDeleteItem = useCallback(async (itemId) => {
-    try {
-      await dispatch(deleteProduct(itemId)).unwrap();
-      setSelectedItems(prev => prev.filter(id => id !== itemId));
-      // Refresh the current page
-      await fetchItemsForCurrentPage();
-    } catch (error) {
-      console.error('Error deleting item:', error);
-    }
-  }, [fetchItemsForCurrentPage]);
-
-  // Select product for editing in dropdown sections
-  const selectProductForEdit = useCallback((product) => {
-    setSelectedProductForEdit(product);
-    
-    // Auto-open the relevant sections
-    setShowStatusManagement(true);
-    setShowRecommendations(true);
-    setShowRecommendationSettings(true);
-    setShowProductManagement(true);
-  }, []);
+    return () => clearTimeout(timer);
+  }, [searchTerm, activeTab, dispatch]);
 
   // Handle status update
-  const handleStatusUpdate = useCallback(async (itemId, newStatus) => {
+  const handleStatusUpdate = async (productId, newStatus) => {
     try {
-      await dispatch(updateProductStatus({ id: itemId, status: newStatus })).unwrap();
-      // Refresh the current page
-      await fetchItemsForCurrentPage();
-    } catch (error) {
-      console.error('Error updating status:', error);
-    }
-  }, [fetchItemsForCurrentPage]);
-
-  // Handle bulk actions
-  const handleBulkAction = useCallback(async () => {
-    if (!bulkAction || selectedItems.length === 0) return;
-
-    try {
-      switch (bulkAction) {
-        case 'delete':
-          await Promise.all(selectedItems.map(id => dispatch(deleteProduct(id)).unwrap()));
-          break;
-        case 'activate':
-          await Promise.all(selectedItems.map(id => dispatch(updateProductStatus({ id, status: 'active' })).unwrap()));
-          break;
-        case 'deactivate':
-          await Promise.all(selectedItems.map(id => dispatch(updateProductStatus({ id, status: 'inactive' })).unwrap()));
-          break;
-      }
+      console.log('🔄 Updating product status:', { productId, newStatus });
       
-      setSelectedItems([]);
-      setBulkAction('');
-      await fetchItemsForCurrentPage();
-    } catch (error) {
-      console.error('Error performing bulk action:', error);
-    }
-  }, [bulkAction, selectedItems, fetchItemsForCurrentPage]);
-
-  // Handle sort
-  const handleSort = useCallback((field) => {
-    if (sortBy === field) {
-      setSortOrder(prev => prev === 'asc' ? 'desc' : 'asc');
-    } else {
-      setSortBy(field);
-      setSortOrder('asc');
-    }
-  }, [sortBy]);
-
-  // Status options configuration
-  const statusOptions = [
-    { value: 'draft', label: 'Draft', color: 'bg-yellow-100 text-yellow-800' },
-    { value: 'scheduled', label: 'Scheduled', color: 'bg-blue-100 text-blue-800' },
-    { value: 'published', label: 'Live/Published', color: 'bg-green-100 text-green-800' }
-  ];
-
-  // New handler functions for the dropdown options
-  const handleStatusChange = useCallback(async (item, newStatus) => {
-    if (!selectedProductForEdit) {
-      alert('Please select a product first');
-      return;
-    }
-
-    let statusData = { status: newStatus };
-    
-    try {
-      if (newStatus === 'scheduled') {
-        // Improved date/time input with validation
-        const today = new Date().toISOString().split('T')[0];
-        const now = new Date();
-        const currentTime = now.toTimeString().slice(0, 5);
-        
-        const scheduledDate = prompt(`Enter scheduled date (YYYY-MM-DD).\nMinimum date: ${today}`, today);
-        if (!scheduledDate) {
-          return; // User cancelled
-        }
-        
-        // Validate date format and ensure it's not in the past
-        const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
-        if (!dateRegex.test(scheduledDate)) {
-          alert('Invalid date format. Please use YYYY-MM-DD format.');
-          return;
-        }
-        
-        const selectedDate = new Date(scheduledDate);
-        const todayDate = new Date(today);
-        
-        if (selectedDate < todayDate) {
-          alert('Scheduled date cannot be in the past.');
-          return;
-        }
-        
-        let defaultTime = currentTime;
-        // If scheduling for today, suggest a time at least 5 minutes from now
-        if (scheduledDate === today) {
-          const futureTime = new Date(now.getTime() + 5 * 60 * 1000);
-          defaultTime = futureTime.toTimeString().slice(0, 5);
-        }
-        
-        const scheduledTime = prompt(`Enter scheduled time (HH:MM).\n${scheduledDate === today ? `Minimum time: ${defaultTime}` : 'Format: 24-hour format (e.g., 14:30)'}`, defaultTime);
-        if (!scheduledTime) {
-          return; // User cancelled
-        }
-        
-        // Validate time format
-        const timeRegex = /^([01]\d|2[0-3]):([0-5]\d)$/;
-        if (!timeRegex.test(scheduledTime)) {
-          alert('Invalid time format. Please use HH:MM format (24-hour).');
-          return;
-        }
-        
-        // Validate that scheduled time is in the future if scheduling for today
-        if (scheduledDate === today) {
-          const scheduledDateTime = new Date(`${scheduledDate}T${scheduledTime}:00`);
-          if (scheduledDateTime <= now) {
-            alert('Scheduled time must be at least 5 minutes in the future.');
-            return;
-          }
-        }
-        
-        statusData.scheduledDate = scheduledDate;
-        statusData.scheduledTime = scheduledTime;
-        statusData.publishAt = new Date(`${scheduledDate}T${scheduledTime}:00.000Z`).toISOString();
-      } else if (newStatus === 'published') {
-        statusData.publishedAt = new Date().toISOString();
+      if (!productId) {
+        console.error('❌ Product ID is missing');
+        alert('Product ID is missing. Cannot update status.');
+        return;
       }
 
-      // Use itemId as the primary identifier
-      const itemId = selectedProductForEdit.itemId || selectedProductForEdit._id;
-      if (!itemId) {
-        throw new Error('Item ID not found');
+      await dispatch(updateProductStatus({ productId: productId, status: newStatus })).unwrap();
+      
+      // Refresh the current tab
+      if (activeTab === 'all') {
+        dispatch(fetchProducts({ page: 1, limit: 10, search: searchTerm }));
+      } else {
+        dispatch(fetchProductsByStatus({ 
+          status: activeTab, 
+          params: { page: 1, limit: 10, search: searchTerm } 
+        }));
       }
-
-      // Show loading state
-      setStatusLoading(prev => ({ ...prev, [itemId]: true }));
-
-      const result = await dispatch(updateProductStatus({ 
-        itemId: itemId, 
-        statusData 
-      })).unwrap();
-      
-      // Success feedback
-      const statusMessages = {
-        draft: 'Product moved to draft successfully!',
-        scheduled: `Product scheduled for ${statusData.scheduledDate} at ${statusData.scheduledTime} successfully!`,
-        published: 'Product published successfully!'
-      };
-      
-      alert(statusMessages[newStatus]);
-      
-      // Refresh the items list
-      await fetchItemsForCurrentPage();
-      
     } catch (error) {
       console.error('Failed to update status:', error);
-      const errorMessage = error.message || 'Failed to update product status. Please try again.';
-      alert(`Failed to update status: ${errorMessage}`);
-    } finally {
-      // Clear loading state
-      const itemId = selectedProductForEdit.itemId || selectedProductForEdit._id;
-      setStatusLoading(prev => ({ ...prev, [itemId]: false }));
+      alert('Failed to update status: ' + (error.message || error));
     }
-  }, [dispatch, selectedProductForEdit, fetchItemsForCurrentPage]);
+  };
 
-  const handleAddToRecommendations = useCallback((item, type) => {
-    if (!selectedProductForEdit) {
-      alert('Please select a product first');
-      return;
-    }
-    console.log(`Adding ${selectedProductForEdit.productName || selectedProductForEdit.name} to ${type}`);
-    // TODO: Implement API call to add item to recommendation lists
-    alert(`Adding "${selectedProductForEdit.productName || selectedProductForEdit.name}" to ${type === 'youMayAlsoLike' ? 'You may also like' : 'Others also bought'} list`);
-  }, [selectedProductForEdit]);
-
-  const handleMoveToSale = useCallback((item) => {
-    if (!selectedProductForEdit) {
-      alert('Please select a product first');
-      return;
-    }
-    console.log(`Moving ${selectedProductForEdit.productName || selectedProductForEdit.name} to sale`);
-    // TODO: Implement API call to move item to sale category
-    alert(`Moving "${selectedProductForEdit.productName || selectedProductForEdit.name}" to sale section`);
-  }, [selectedProductForEdit]);
-
-  const handleKeepCopyAndMove = useCallback((item) => {
-    if (!selectedProductForEdit) {
-      alert('Please select a product first');
-      return;
-    }
-    console.log(`Keep copy and move ${selectedProductForEdit.productName || selectedProductForEdit.name}`);
-    // TODO: Implement API call to duplicate item and move original
-    alert(`Creating a copy of "${selectedProductForEdit.productName || selectedProductForEdit.name}" and moving original`);
-  }, [selectedProductForEdit]);
-
-  const handleMoveToEyx = useCallback((item) => {
-    if (!selectedProductForEdit) {
-      alert('Please select a product first');
-      return;
-    }
-    console.log(`Moving ${selectedProductForEdit.productName || selectedProductForEdit.name} to EYX`);
-    // TODO: Implement API call to move item to EYX platform
-    alert(`Moving "${selectedProductForEdit.productName || selectedProductForEdit.name}" to EYX platform`);
-  }, [selectedProductForEdit]);
-
-  // Filter and sort items
-  const filteredAndSortedItems = useMemo(() => {
-    let filtered = [...items];
-
-    // Apply filters
-    if (filters.category) {
-      filtered = filtered.filter(item => item.category === filters.category);
-    }
-    
-    if (filters.subCategory) {
-      filtered = filtered.filter(item => item.subCategory === filters.subCategory);
-    }
-    
-    if (filters.status) {
-      filtered = filtered.filter(item => item.status === filters.status);
-    }
-
-    if (filters.returnable) {
-      if (filters.returnable === 'returnable') {
-        filtered = filtered.filter(item => item.returnable === true);
-      } else if (filters.returnable === 'non-returnable') {
-        filtered = filtered.filter(item => item.returnable === false);
+  // Handle delete product
+  const handleDeleteProduct = async (productId) => {
+    if (window.confirm('Are you sure you want to delete this product?')) {
+      try {
+        await dispatch(deleteProduct(productId)).unwrap();
+      } catch (error) {
+        console.error('Failed to delete product:', error);
       }
     }
+  };
 
-    if (filters.priceRange.min) {
-      filtered = filtered.filter(item => item.price >= parseFloat(filters.priceRange.min));
-    }
+  // Handle add images/videos
+  const handleAddImages = (product) => {
+    setSelectedProduct(product);
+    setShowImageModal(true);
+  };
+
+  const handleAddVideos = (product) => {
+    setSelectedProduct(product);
+    setShowVideoModal(true);
+  };
+
+  // Handle checkbox selection for bulk operations
+  const handleProductSelect = (product, isChecked) => {
+    const productId = product._id || product.itemId || product.id;
     
-    if (filters.priceRange.max) {
-      filtered = filtered.filter(item => item.price <= parseFloat(filters.priceRange.max));
+    if (isChecked) {
+      setSelectedProducts(prev => [...prev, product]);
+    } else {
+      setSelectedProducts(prev => prev.filter(p => {
+        const pId = p._id || p.itemId || p.id;
+        return pId !== productId;
+      }));
     }
+  };
 
-    // Sort items
-    filtered.sort((a, b) => {
-      let aVal = a[sortBy];
-      let bVal = b[sortBy];
-      
-      if (sortBy === 'price') {
-        aVal = parseFloat(aVal) || 0;
-        bVal = parseFloat(bVal) || 0;
-      } else if (typeof aVal === 'string') {
-        aVal = aVal.toLowerCase();
-        bVal = bVal?.toLowerCase() || '';
-      }
-      
-      if (sortOrder === 'asc') {
-        return aVal > bVal ? 1 : -1;
-      } else {
-        return aVal < bVal ? 1 : -1;
-      }
-    });
+  // Handle select all checkbox
+  const handleSelectAll = (isChecked) => {
+    if (isChecked) {
+      setSelectedProducts(safeProducts);
+    } else {
+      setSelectedProducts([]);
+    }
+  };
 
-    return filtered;
-  }, [items, filters, sortBy, sortOrder]);
+  // Check if all products are selected
+  const isAllSelected = safeProducts.length > 0 && selectedProducts.length === safeProducts.length;
 
-  // Pagination
-  const totalPages = Math.ceil(filteredAndSortedItems.length / itemsPerPage);
-  const paginatedItems = filteredAndSortedItems.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
-  );
+  // Status badge component
+  const StatusBadge = ({ status }) => {
+    const statusConfig = {
+      draft: { color: 'bg-yellow-100 text-yellow-800', icon: Clock },
+      live: { color: 'bg-green-100 text-green-800', icon: CheckCircle },
+      scheduled: { color: 'bg-blue-100 text-blue-800', icon: Calendar },
+      inactive: { color: 'bg-red-100 text-red-800', icon: XCircle }
+    };
 
-  if (loading && items.length === 0) {
-    return <LoadingSpinner />;
-  }
+    const config = statusConfig[status] || statusConfig.draft;
+    const Icon = config.icon;
+
+    return (
+      <span className={`px-2 py-1 text-xs font-medium rounded-full flex items-center gap-1 ${config.color}`}>
+        <Icon className="w-3 h-3" />
+        {status}
+      </span>
+    );
+  };
+
+  // Tab component
+  const tabs = [
+    { key: 'draft', label: 'Draft', count: safeProducts.filter(p => p.status === 'draft').length },
+    { key: 'live', label: 'Live', count: safeProducts.filter(p => p.status === 'live').length },
+    { key: 'scheduled', label: 'Scheduled', count: safeProducts.filter(p => p.status === 'scheduled').length },
+    { key: 'inactive', label: 'Inactive', count: safeProducts.filter(p => p.status === 'inactive').length },
+    { key: 'all', label: 'All', count: safeProducts.length }
+  ];
 
   return (
-    <div className="p-6 space-y-6 bg-gray-50 min-h-screen">
-      <NetworkCallMonitor />
-      <ErrorMonitorWidget />
-      
+    <div className="min-h-screen bg-gray-50">
       {/* Header */}
-      <div className="flex justify-between items-center bg-white p-6 rounded-lg shadow">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Item Management</h1>
-          <p className="text-gray-600">Manage your product inventory</p>
-        </div>
-        <div className="flex space-x-3">
-          <button
-            onClick={() => navigate('/admin/items/bulk-upload')}
-            className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
-          >
-            <Upload className="w-4 h-4 mr-2" />
-            Bulk Upload
-          </button>
-          <button
-            onClick={() => navigate('/admin/items/create')}
-            className="flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700"
-          >
-            <Plus className="w-4 h-4 mr-2" />
-            Add Item
-          </button>
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="bg-white p-6 rounded-lg shadow">
-        <div className="flex flex-wrap gap-4 items-center">
-          {/* Search */}
-          <div className="flex-1 min-w-64">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
-              <input
-                type="text"
-                placeholder="Search items..."
-                value={filters.search}
-                onChange={(e) => handleFilterChange('search', e.target.value)}
-                className="pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 w-full"
-              />
+      <div className="bg-white shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between py-6">
+            <div>
+              <h1 className="text-2xl font-semibold text-gray-900">Product Management</h1>
+              <p className="text-sm text-gray-600">Manage your product inventory and lifecycle</p>
             </div>
-          </div>
-
-          {/* Category Filter */}
-          <select
-            value={filters.category}
-            onChange={(e) => handleFilterChange('category', e.target.value)}
-            className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-          >
-            <option value="">All Categories</option>
-            {categories.map(category => (
-              <option key={category._id} value={category.name}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-
-          {/* Status Filter */}
-          <select
-            value={filters.status}
-            onChange={(e) => handleFilterChange('status', e.target.value)}
-            className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-          >
-            <option value="">All Status</option>
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-            <option value="draft">Draft</option>
-          </select>
-
-          {/* Returnable Filter */}
-          <select
-            value={filters.returnable}
-            onChange={(e) => handleFilterChange('returnable', e.target.value)}
-            className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-          >
-            <option value="">All Items</option>
-            <option value="returnable">Returnable</option>
-            <option value="non-returnable">Non-returnable</option>
-          </select>
-
-          {/* Clear Filters */}
-          <button
-            onClick={clearFilters}
-            className="px-4 py-2 text-gray-600 hover:text-gray-800"
-          >
-            Clear Filters
-          </button>
-
-          {/* Filter Toggle */}
-          <button
-            onClick={() => setShowFilters(!showFilters)}
-            className="p-2 text-gray-600 hover:text-gray-800"
-          >
-            <Filter className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Bulk Actions */}
-      {selectedItems.length > 0 && (
-        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-blue-800">
-              {selectedItems.length} items selected
-            </span>
-            <div className="flex space-x-3">
-              <select
-                value={bulkAction}
-                onChange={(e) => setBulkAction(e.target.value)}
-                className="px-3 py-1 border border-blue-300 rounded"
-              >
-                <option value="">Select Action</option>
-                <option value="activate">Activate</option>
-                <option value="deactivate">Deactivate</option>
-                <option value="delete">Delete</option>
-              </select>
+            <div className="flex items-center gap-4">
               <button
-                onClick={handleBulkAction}
-                disabled={!bulkAction}
-                className="px-4 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+                onClick={() => setShowRecommendationModal(true)}
+                className="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 transition-colors flex items-center gap-2"
               >
-                Apply
+                <Target className="w-4 h-4" />
+                Recommendations
+              </button>
+              <button
+                onClick={() => setShowProductManagementModal(true)}
+                className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors flex items-center gap-2"
+              >
+                <Settings className="w-4 h-4" />
+                Management
+              </button>
+              <button
+                onClick={() => navigate('/single-product-upload-new')}
+                className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2"
+              >
+                <Plus className="w-4 h-4" />
+                Add Product
               </button>
             </div>
           </div>
         </div>
+      </div>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Success/Error Messages */}
+        {success && (
+          <div className="mb-6 bg-green-50 border border-green-200 rounded-lg p-4">
+            <div className="flex items-center">
+              <CheckCircle className="h-5 w-5 text-green-400 mr-3" />
+              <p className="text-green-800">{success}</p>
+              <button 
+                onClick={() => dispatch(clearSuccess())}
+                className="ml-auto text-green-600 hover:text-green-800"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="mb-6 bg-red-50 border border-red-200 rounded-lg p-4">
+            <div className="flex items-center">
+              <AlertCircle className="h-5 w-5 text-red-400 mr-3" />
+              <p className="text-red-800">{error}</p>
+              <button 
+                onClick={() => dispatch(clearError())}
+                className="ml-auto text-red-600 hover:text-red-800"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Tabs */}
+        <div className="bg-white rounded-lg shadow-sm mb-6">
+          <div className="border-b border-gray-200">
+            <nav className="-mb-px flex space-x-8 px-6">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.key}
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`py-4 px-1 border-b-2 font-medium text-sm whitespace-nowrap ${
+                    activeTab === tab.key
+                      ? 'border-blue-500 text-blue-600'
+                      : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                  }`}
+                >
+                  {tab.label}
+                  {tab.count > 0 && (
+                    <span className="ml-2 bg-gray-100 text-gray-900 py-0.5 px-2.5 rounded-full text-xs">
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </nav>
+          </div>
+
+          {/* Search and Filter Bar */}
+          <div className="p-4">
+            <div className="flex items-center gap-4">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
+                <input
+                  type="text"
+                  placeholder="Search products..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                />
+              </div>
+              <button className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
+                <Filter className="w-4 h-4" />
+                Filters
+              </button>
+              <button 
+                onClick={() => {
+                  if (activeTab === 'all') {
+                    dispatch(fetchProducts({ page: 1, limit: 10, search: searchTerm }));
+                  } else {
+                    dispatch(fetchProductsByStatus({ 
+                      status: activeTab, 
+                      params: { page: 1, limit: 10, search: searchTerm } 
+                    }));
+                  }
+                }}
+                className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Refresh
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Products Table */}
+        <div className="bg-white rounded-lg shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b border-gray-200">
+            <h3 className="text-lg font-medium text-gray-900">
+              Products ({safeProducts.length})
+            </h3>
+          </div>
+          
+          {loading ? (
+            <div className="flex items-center justify-center py-12">
+              <RefreshCw className="w-6 h-6 animate-spin text-gray-400" />
+              <span className="ml-2 text-gray-600">Loading products...</span>
+            </div>
+          ) : safeProducts.length === 0 ? (
+            <div className="text-center py-12">
+              <AlertCircle className="mx-auto h-12 w-12 text-gray-400" />
+              <h3 className="mt-2 text-sm font-medium text-gray-900">No products found</h3>
+              <p className="mt-1 text-sm text-gray-500">
+                {activeTab === 'draft' 
+                  ? 'No draft products available. Create a new product to get started.' 
+                  : `No ${activeTab} products available.`}
+              </p>
+              {activeTab === 'draft' && (
+                <div className="mt-6">
+                  <button
+                    onClick={() => navigate('/single-product-upload-new')}
+                    className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2 mx-auto"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Create First Product
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {/* Bulk Actions Bar */}
+              {selectedProducts.length > 0 && (
+                <div className="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-4">
+                      <span className="text-sm font-medium text-blue-900">
+                        {selectedProducts.length} product{selectedProducts.length > 1 ? 's' : ''} selected
+                      </span>
+                      <button
+                        onClick={() => setSelectedProducts([])}
+                        className="text-sm text-blue-600 hover:text-blue-800"
+                      >
+                        Clear selection
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => setShowProductManagementModal(true)}
+                        className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 flex items-center gap-2 text-sm"
+                      >
+                        <Settings className="w-4 h-4" />
+                        Bulk Manage
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+              
+              <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-gray-200">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      <input
+                        type="checkbox"
+                        checked={isAllSelected}
+                        onChange={(e) => handleSelectAll(e.target.checked)}
+                        className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                      />
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Product
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Size Pricing
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Size Stock
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Status
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Media
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="bg-white divide-y divide-gray-200">
+                  {safeProducts.map((item) => {
+                    // Get the best available ID
+                    const itemId = item._id || item.itemId || item.id;
+                    
+                    console.log('🔍 Rendering item:', { 
+                      _id: item._id, 
+                      itemId: item.itemId, 
+                      id: item.id,
+                      selectedId: itemId,
+                      productName: item.productName,
+                      status: item.status 
+                    });
+                    
+                    if (!itemId) {
+                      console.error('❌ Item missing ID fields:', item);
+                      return null; // Skip items without valid IDs
+                    }
+                    
+                    return (
+                    <tr key={itemId} className="hover:bg-gray-50">
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <input
+                          type="checkbox"
+                          checked={selectedProducts.some(p => (p._id || p.itemId || p.id) === itemId)}
+                          onChange={(e) => handleProductSelect(item, e.target.checked)}
+                          className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                        />
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="flex items-center">
+                          <div className="flex-shrink-0 h-10 w-10">
+                            {item.images && item.images.length > 0 ? (
+                              <img
+                                className="h-10 w-10 rounded-full object-cover"
+                                src={item.images[0].url || item.images[0]}
+                                alt={item.productName}
+                              />
+                            ) : (
+                              <div className="h-10 w-10 rounded-full bg-gray-200 flex items-center justify-center">
+                                <span className="text-sm font-medium text-gray-600">
+                                  {item.productName?.charAt(0) || 'P'}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                          <div className="ml-4">
+                            <div className="text-sm font-medium text-gray-900">
+                              {item.productName || item.name}
+                            </div>
+                            <div className="text-sm text-gray-500">
+                              {item.itemId}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                        {item.sizes && item.sizes.length > 0 ? (
+                          <div className="flex flex-wrap gap-1 max-w-48">
+                            {item.sizes.slice(0, 4).map((size, index) => (
+                              <div key={index} className="inline-flex items-center bg-green-50 border border-green-200 rounded-lg px-2 py-1">
+                                <span className="text-xs font-semibold text-green-700 uppercase mr-1">
+                                  {size.size || 'ONE'}
+                                </span>
+                                <span className="text-xs font-bold text-green-800">
+                                  ₹{size.regularPrice?.toLocaleString() || '0'}
+                                </span>
+                              </div>
+                            ))}
+                            {item.sizes.length > 4 && (
+                              <div className="relative group">
+                                <div className="inline-flex items-center bg-blue-50 border border-blue-200 rounded-lg px-2 py-1 cursor-pointer">
+                                  <span className="text-xs font-medium text-blue-600">
+                                    +{item.sizes.length - 4}
+                                  </span>
+                                </div>
+                                <div className="absolute bottom-full left-0 mb-2 hidden group-hover:block z-10">
+                                  <div className="bg-gray-800 text-white text-xs rounded-lg px-3 py-2 whitespace-nowrap shadow-lg">
+                                    <div className="space-y-1">
+                                      {item.sizes.slice(4).map((size, index) => (
+                                        <div key={index} className="flex justify-between gap-3">
+                                          <span className="font-semibold">{size.size || 'ONE'}:</span>
+                                          <span>₹{size.regularPrice?.toLocaleString() || '0'}</span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                    <div className="absolute top-full left-3 w-0 h-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-800"></div>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center bg-red-50 border border-red-200 rounded-lg px-3 py-1">
+                            <span className="text-red-500 text-xs font-medium">No pricing</span>
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                        {item.sizes && item.sizes.length > 0 ? (
+                          <div className="flex flex-wrap gap-1 max-w-48">
+                            {item.sizes.slice(0, 4).map((size, index) => {
+                              const quantity = size.quantity || 0;
+                              const stockStatus = quantity === 0 ? 'out' : quantity < 10 ? 'low' : 'good';
+                              const stockStyles = {
+                                out: 'bg-red-50 border-red-200 text-red-700',
+                                low: 'bg-orange-50 border-orange-200 text-orange-700', 
+                                good: 'bg-blue-50 border-blue-200 text-blue-700'
+                              };
+                              
+                              return (
+                                <div key={index} className={`inline-flex items-center border rounded-lg px-2 py-1 ${stockStyles[stockStatus]}`}>
+                                  <span className="text-xs font-semibold uppercase mr-1">
+                                    {size.size || 'ONE'}
+                                  </span>
+                                  <span className="text-xs font-bold">
+                                    {quantity}
+                                  </span>
+                                  <div className={`w-1.5 h-1.5 rounded-full ml-1 ${
+                                    stockStatus === 'out' ? 'bg-red-400' : 
+                                    stockStatus === 'low' ? 'bg-orange-400' : 
+                                    'bg-blue-400'
+                                  }`}></div>
+                                </div>
+                              );
+                            })}
+                            {item.sizes.length > 4 && (
+                              <div className="relative group">
+                                <div className="inline-flex items-center bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 cursor-pointer">
+                                  <span className="text-xs font-medium text-gray-600">
+                                    +{item.sizes.length - 4}
+                                  </span>
+                                </div>
+                                <div className="absolute bottom-full left-0 mb-2 hidden group-hover:block z-10">
+                                  <div className="bg-gray-800 text-white text-xs rounded-lg px-3 py-2 whitespace-nowrap shadow-lg">
+                                    <div className="space-y-1">
+                                      {item.sizes.slice(4).map((size, index) => {
+                                        const quantity = size.quantity || 0;
+                                        const stockStatus = quantity === 0 ? 'text-red-400' : quantity < 10 ? 'text-orange-400' : 'text-blue-400';
+                                        return (
+                                          <div key={index} className="flex justify-between items-center gap-3">
+                                            <span className="font-semibold">{size.size || 'ONE'}:</span>
+                                            <div className="flex items-center gap-1">
+                                              <span>{quantity}</span>
+                                              <div className={`w-1.5 h-1.5 rounded-full ${stockStatus.replace('text-', 'bg-')}`}></div>
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                    <div className="absolute top-full left-3 w-0 h-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-800"></div>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center bg-red-50 border border-red-200 rounded-lg px-3 py-1">
+                            <span className="text-red-500 text-xs font-medium">No stock</span>
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <StatusBadge status={item.status || 'draft'} />
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="flex items-center gap-2">
+                          <span className="flex items-center gap-1 text-xs text-gray-500">
+                            <Image className="w-3 h-3" />
+                            {item.images?.filter(img => img.type === 'image' || !img.type).length || 0}
+                          </span>
+                          <span className="flex items-center gap-1 text-xs text-gray-500">
+                            <Video className="w-3 h-3" />
+                            {(item.images?.filter(img => img.type === 'video').length || 0) + (item.videos?.length || 0)}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                        <div className="flex space-x-2">
+                          {item.status === 'draft' && (
+                            <>
+                              <button
+                                onClick={() => handleAddImages(item)}
+                                className="text-blue-600 hover:text-blue-900"
+                                title="Add Images"
+                              >
+                                <Image className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => handleAddVideos(item)}
+                                className="text-purple-600 hover:text-purple-900"
+                                title="Add Videos"
+                              >
+                                <Video className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setSelectedProduct(item);
+                                  setShowRecommendationModal(true);
+                                }}
+                                className="text-indigo-600 hover:text-indigo-900"
+                                title="Recommendation Settings"
+                              >
+                                <Target className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => {
+                                  console.log('🚀 Making product live:', { 
+                                    item, 
+                                    itemId, 
+                                    _id: item._id, 
+                                    itemIdField: item.itemId,
+                                    id: item.id
+                                  });
+                                  handleStatusUpdate(itemId, 'live');
+                                }}
+                                className="text-green-600 hover:text-green-900"
+                                title="Make Live"
+                              >
+                                <CheckCircle className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
+                          <button
+                            className="text-indigo-600 hover:text-indigo-900"
+                            title="Edit Product"
+                            onClick={() => {
+                              console.log('✏️ Editing product:', { 
+                                item, 
+                                itemId, 
+                                _id: item._id, 
+                                itemIdField: item.itemId,
+                                id: item.id
+                              });
+                              navigate(`/single-product-upload-new/${itemId}`);
+                            }}
+                          >
+                            <Edit className="w-4 h-4" />
+                          </button>
+                          {item.status === 'live' && (
+                            <button
+                              onClick={() => {
+                                console.log('🔄 Making product inactive:', { 
+                                  item, 
+                                  itemId, 
+                                  _id: item._id, 
+                                  itemIdField: item.itemId,
+                                  id: item.id
+                                });
+                                handleStatusUpdate(itemId, 'inactive');
+                              }}
+                              className="text-orange-600 hover:text-orange-900"
+                              title="Make Inactive"
+                            >
+                              <XCircle className="w-4 h-4" />
+                            </button>
+                          )}
+                          <button
+                            onClick={() => {
+                              console.log('🗑️ Deleting product:', { 
+                                item, 
+                                itemId, 
+                                _id: item._id, 
+                                itemIdField: item.itemId,
+                                id: item.id
+                              });
+                              handleDeleteProduct(itemId);
+                            }}
+                            className="text-red-600 hover:text-red-900"
+                            title="Delete Product"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            </>
+          )}
+        </div>
+
+        {/* Pagination */}
+        {pagination.totalPages > 1 && (
+          <div className="mt-6 flex items-center justify-between">
+            <div className="text-sm text-gray-700">
+              Showing {((pagination.currentPage - 1) * pagination.itemsPerPage) + 1} to{' '}
+              {Math.min(pagination.currentPage * pagination.itemsPerPage, pagination.totalItems)} of{' '}
+              {pagination.totalItems} results
+            </div>
+            <div className="flex space-x-2">
+              {Array.from({ length: pagination.totalPages }, (_, i) => i + 1).map((page) => (
+                <button
+                  key={page}
+                  onClick={() => {
+                    if (activeTab === 'all') {
+                      dispatch(fetchProducts({ page, limit: 10, search: searchTerm }));
+                    } else {
+                      dispatch(fetchProductsByStatus({ 
+                        status: activeTab, 
+                        params: { page, limit: 10, search: searchTerm } 
+                      }));
+                    }
+                  }}
+                  className={`px-3 py-2 text-sm font-medium rounded-md ${
+                    page === pagination.currentPage
+                      ? 'bg-blue-600 text-white'
+                      : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  {page}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Image Upload Modal */}
+      {showImageModal && selectedProduct && (
+        <ImageUploadModal
+          product={selectedProduct}
+          onClose={() => {
+            setShowImageModal(false);
+            setSelectedProduct(null);
+          }}
+          onUpdate={(updatedProduct) => {
+            // Refresh products list
+            if (activeTab === 'all') {
+              dispatch(fetchProducts({ page: 1, limit: 10, search: searchTerm }));
+            } else {
+              dispatch(fetchProductsByStatus({ 
+                status: activeTab, 
+                params: { page: 1, limit: 10, search: searchTerm } 
+              }));
+            }
+            setShowImageModal(false);
+            setSelectedProduct(null);
+          }}
+        />
       )}
 
-      {/* Items Table */}
-      <div className="bg-white rounded-lg shadow overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50">
-              <tr>
-                <th className="px-6 py-3 text-left">
-                  <input
-                    type="checkbox"
-                    checked={selectedItems.length === items.length}
-                    onChange={handleSelectAll}
-                    className="rounded border-gray-300"
-                  />
-                </th>
-                <th 
-                  className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer"
-                  onClick={() => handleSort('name')}
-                >
-                  Name
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Image
-                </th>
-                <th 
-                  className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer"
-                  onClick={() => handleSort('price')}
-                >
-                  Price
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Category
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Media
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Returnable
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Stock
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Status
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
-              {paginatedItems.map((item) => (
-                <tr key={item._id} className="hover:bg-gray-50">
-                  <td className="px-6 py-4 whitespace-nowrap">
+      {/* Video Upload Modal */}
+      {showVideoModal && selectedProduct && (
+        <VideoUploadModal
+          product={selectedProduct}
+          onClose={() => {
+            setShowVideoModal(false);
+            setSelectedProduct(null);
+          }}
+          onUpdate={(updatedProduct) => {
+            // Refresh products list
+            if (activeTab === 'all') {
+              dispatch(fetchProducts({ page: 1, limit: 10, search: searchTerm }));
+            } else {
+              dispatch(fetchProductsByStatus({ 
+                status: activeTab, 
+                params: { page: 1, limit: 10, search: searchTerm } 
+              }));
+            }
+            setShowVideoModal(false);
+            setSelectedProduct(null);
+          }}
+        />
+      )}
+
+      {/* Recommendation Settings Modal */}
+      {showRecommendationModal && selectedProduct && (
+        <RecommendationSettingsModal
+          isOpen={showRecommendationModal}
+          selectedProduct={selectedProduct}
+          onClose={() => {
+            setShowRecommendationModal(false);
+            setSelectedProduct(null);
+          }}
+          onSave={async (recommendationSettings) => {
+            try {
+              await dispatch(updateRecommendationSettings({
+                productId: selectedProduct._id || selectedProduct.id,
+                settings: recommendationSettings
+              })).unwrap();
+              
+              // Refresh products list
+              if (activeTab === 'all') {
+                dispatch(fetchProducts({ page: 1, limit: 10, search: searchTerm }));
+              } else {
+                dispatch(fetchProductsByStatus({ 
+                  status: activeTab, 
+                  params: { page: 1, limit: 10, search: searchTerm } 
+                }));
+              }
+              
+              setShowRecommendationModal(false);
+              setSelectedProduct(null);
+            } catch (error) {
+              console.error('Failed to update recommendation settings:', error);
+            }
+          }}
+        />
+      )}
+
+      {/* Product Management Modal */}
+      {showProductManagementModal && (
+        <ProductManagementModal
+          isOpen={showProductManagementModal}
+          selectedProducts={selectedProducts.length > 0 ? selectedProducts : []}
+          onClose={() => {
+            setShowProductManagementModal(false);
+            setSelectedProducts([]);
+          }}
+          onBulkUpdate={async (updateData) => {
+            try {
+              await dispatch(bulkUpdateProductSettings(updateData)).unwrap();
+              
+              // Refresh products list
+              if (activeTab === 'all') {
+                dispatch(fetchProducts({ page: 1, limit: 10, search: searchTerm }));
+              } else {
+                dispatch(fetchProductsByStatus({ 
+                  status: activeTab, 
+                  params: { page: 1, limit: 10, search: searchTerm } 
+                }));
+              }
+              
+              setShowProductManagementModal(false);
+              setSelectedProducts([]);
+            } catch (error) {
+              console.error('Failed to update product settings:', error);
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+// Image Upload Modal Component
+const ImageUploadModal = ({ product, onClose, onUpdate }) => {
+  const dispatch = useDispatch();
+  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [previews, setPreviews] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+
+  const handleFileSelect = (files) => {
+    const validFiles = Array.from(files).filter(file => file.type.startsWith('image/'));
+    const newFiles = [...selectedFiles, ...validFiles];
+    
+    // Limit to 10 images total
+    if (newFiles.length > 10) {
+      alert('Maximum 10 images allowed');
+      return;
+    }
+    
+    setSelectedFiles(newFiles);
+    
+    // Generate previews
+    const newPreviews = validFiles.map(file => ({
+      file,
+      url: URL.createObjectURL(file),
+      name: file.name,
+      size: file.size
+    }));
+    
+    setPreviews([...previews, ...newPreviews]);
+  };
+
+  const handleFileInput = (e) => {
+    handleFileSelect(e.target.files);
+  };
+
+  const handleDrag = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type === "dragenter" || e.type === "dragover") {
+      setDragActive(true);
+    } else if (e.type === "dragleave") {
+      setDragActive(false);
+    }
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragActive(false);
+    
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      handleFileSelect(e.dataTransfer.files);
+    }
+  };
+
+  const removePreview = (index) => {
+    const newFiles = selectedFiles.filter((_, i) => i !== index);
+    const newPreviews = previews.filter((_, i) => i !== index);
+    
+    // Cleanup URL object
+    URL.revokeObjectURL(previews[index].url);
+    
+    setSelectedFiles(newFiles);
+    setPreviews(newPreviews);
+  };
+
+  const removeExistingImage = async (index) => {
+    setLoading(true);
+    try {
+      await dispatch(deleteProductImage({ 
+        itemId: product._id, 
+        imageIndex: index 
+      })).unwrap();
+      onUpdate();
+    } catch (error) {
+      console.error('Failed to delete image:', error);
+    }
+    setLoading(false);
+  };
+
+  const uploadImages = async () => {
+    if (selectedFiles.length === 0) {
+      alert('Please select at least one image');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      console.log('🚀 Starting image upload:', { productId: product._id, imageCount: selectedFiles.length });
+      
+      const result = await dispatch(uploadProductImages({ 
+        productId: product._id, 
+        images: selectedFiles 
+      })).unwrap();
+      
+      console.log('✅ Image upload successful:', result);
+      
+      // Cleanup preview URLs
+      previews.forEach(preview => URL.revokeObjectURL(preview.url));
+      
+      // No need to call onUpdate() since Redux state is automatically updated
+      onClose();
+    } catch (error) {
+      console.error('❌ Failed to upload images:', error);
+      alert(`Upload failed: ${error.message || error}`);
+    }
+    setLoading(false);
+  };
+
+  // Cleanup on unmount
+  React.useEffect(() => {
+    return () => {
+      previews.forEach(preview => URL.revokeObjectURL(preview.url));
+    };
+  }, []);
+
+  return (
+    <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center p-4 z-50">
+      <div className="bg-white rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+        <div className="p-6">
+          <h3 className="text-lg font-medium text-gray-900 mb-4">Upload Images</h3>
+          
+          {/* File Upload Area */}
+          <div 
+            className={`border-2 border-dashed rounded-lg p-6 text-center mb-4 ${
+              dragActive ? 'border-blue-500 bg-blue-50' : 'border-gray-300'
+            }`}
+            onDragEnter={handleDrag}
+            onDragLeave={handleDrag}
+            onDragOver={handleDrag}
+            onDrop={handleDrop}
+          >
+            <input
+              type="file"
+              multiple
+              accept="image/*"
+              onChange={handleFileInput}
+              className="hidden"
+              id="image-upload"
+            />
+            <label htmlFor="image-upload" className="cursor-pointer">
+              <div className="text-gray-600">
+                <Camera className="w-12 h-12 mx-auto mb-2" />
+                <p className="text-lg font-medium">Drop images here or click to upload</p>
+                <p className="text-sm">PNG, JPG, GIF up to 5MB each (Max 10 images)</p>
+              </div>
+            </label>
+          </div>
+
+          {/* Current Images */}
+          {product.images && product.images.length > 0 && (
+            <div className="mb-4">
+              <h4 className="font-medium text-gray-700 mb-2">Current Images ({product.images.length})</h4>
+              <div className="grid grid-cols-3 gap-2 max-h-32 overflow-y-auto">
+                {product.images.map((image, index) => (
+                  <div key={index} className="relative group">
+                    <img
+                      src={image.url || image}
+                      alt={`Product ${index + 1}`}
+                      className="w-full h-20 object-cover rounded border"
+                    />
+                    <button
+                      onClick={() => removeExistingImage(index)}
+                      className="absolute top-1 right-1 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                      disabled={loading}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* New Image Previews */}
+          {previews.length > 0 && (
+            <div className="mb-4">
+              <h4 className="font-medium text-gray-700 mb-2">New Images ({previews.length})</h4>
+              <div className="grid grid-cols-3 gap-2 max-h-32 overflow-y-auto">
+                {previews.map((preview, index) => (
+                  <div key={index} className="relative group">
+                    <img
+                      src={preview.url}
+                      alt={preview.name}
+                      className="w-full h-20 object-cover rounded border"
+                    />
+                    <button
+                      onClick={() => removePreview(index)}
+                      className="absolute top-1 right-1 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                    >
+                      ×
+                    </button>
+                    <div className="absolute bottom-1 left-1 bg-black bg-opacity-50 text-white text-xs px-1 rounded">
+                      {(preview.size / 1024 / 1024).toFixed(1)}MB
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-3 mt-6">
+            <button
+              onClick={onClose}
+              className="px-4 py-2 text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50"
+              disabled={loading}
+            >
+              Cancel
+            </button>
+            {selectedFiles.length > 0 && (
+              <button
+                onClick={uploadImages}
+                disabled={loading}
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+              >
+                {loading && <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />}
+                {loading ? 'Uploading...' : `Upload ${selectedFiles.length} Images`}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Video Upload Modal Component
+const VideoUploadModal = ({ product, onClose, onUpdate }) => {
+  const dispatch = useDispatch();
+  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [previews, setPreviews] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+
+  const handleFileSelect = (files) => {
+    const validFiles = Array.from(files).filter(file => file.type.startsWith('video/'));
+    const newFiles = [...selectedFiles, ...validFiles];
+    
+    // Limit to 5 videos total
+    if (newFiles.length > 5) {
+      alert('Maximum 5 videos allowed');
+      return;
+    }
+    
+    setSelectedFiles(newFiles);
+    
+    // Generate previews
+    const newPreviews = validFiles.map(file => ({
+      file,
+      name: file.name,
+      size: file.size
+    }));
+    
+    setPreviews([...previews, ...newPreviews]);
+  };
+
+  const handleFileInput = (e) => {
+    handleFileSelect(e.target.files);
+  };
+
+  const handleDrag = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type === "dragenter" || e.type === "dragover") {
+      setDragActive(true);
+    } else if (e.type === "dragleave") {
+      setDragActive(false);
+    }
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragActive(false);
+    
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      handleFileSelect(e.dataTransfer.files);
+    }
+  };
+
+  const removePreview = (index) => {
+    const newFiles = selectedFiles.filter((_, i) => i !== index);
+    const newPreviews = previews.filter((_, i) => i !== index);
+    
+    setSelectedFiles(newFiles);
+    setPreviews(newPreviews);
+  };
+
+  const removeExistingVideo = async (index) => {
+    setLoading(true);
+    try {
+      console.log('🗑️ Deleting video:', { productId: product._id, videoId: index });
+      
+      await dispatch(deleteProductVideo({ 
+        productId: product._id, 
+        videoId: index 
+      })).unwrap();
+      
+      console.log('✅ Video deleted successfully');
+      onUpdate();
+    } catch (error) {
+      console.error('❌ Failed to delete video:', error);
+      alert(`Failed to delete video: ${error.message || error}`);
+    }
+    setLoading(false);
+  };
+
+  const uploadVideos = async () => {
+    if (selectedFiles.length === 0) {
+      alert('Please select at least one video');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      console.log('🚀 Starting video upload:', { productId: product._id, videoCount: selectedFiles.length });
+      
+      const result = await dispatch(uploadProductVideos({ 
+        productId: product._id, 
+        videos: selectedFiles 
+      })).unwrap();
+      
+      console.log('✅ Video upload successful:', result);
+      
+      // No need to call onUpdate() since Redux state is automatically updated
+      onClose();
+    } catch (error) {
+      console.error('❌ Failed to upload videos:', error);
+      alert(`Video upload failed: ${error.message || error}`);
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center p-4 z-50">
+      <div className="bg-white rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+        <div className="p-6">
+          <h3 className="text-lg font-medium text-gray-900 mb-4">Upload Videos</h3>
+          
+          {/* File Upload Area */}
+          <div 
+            className={`border-2 border-dashed rounded-lg p-6 text-center mb-4 ${
+              dragActive ? 'border-blue-500 bg-blue-50' : 'border-gray-300'
+            }`}
+            onDragEnter={handleDrag}
+            onDragLeave={handleDrag}
+            onDragOver={handleDrag}
+            onDrop={handleDrop}
+          >
+            <input
+              type="file"
+              multiple
+              accept="video/*"
+              onChange={handleFileInput}
+              className="hidden"
+              id="video-upload"
+            />
+            <label htmlFor="video-upload" className="cursor-pointer">
+              <div className="text-gray-600">
+                <Video className="w-12 h-12 mx-auto mb-2" />
+                <p className="text-lg font-medium">Drop videos here or click to upload</p>
+                <p className="text-sm">MP4, MOV, AVI up to 50MB each (Max 5 videos)</p>
+              </div>
+            </label>
+          </div>
+
+          {/* Current Videos */}
+          {product.videos && product.videos.length > 0 && (
+            <div className="mb-4">
+              <h4 className="font-medium text-gray-700 mb-2">Current Videos ({product.videos.length})</h4>
+              <div className="space-y-2 max-h-32 overflow-y-auto">
+                {product.videos.map((video, index) => (
+                  <div key={index} className="flex items-center gap-2 p-2 border rounded group">
+                    <Video className="w-10 h-10 text-gray-400 flex-shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm text-gray-600 truncate">
+                        {video.originalName || video.url || video}
+                      </p>
+                      {video.size && (
+                        <p className="text-xs text-gray-400">
+                          {(video.size / 1024 / 1024).toFixed(1)}MB
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => removeExistingVideo(index)}
+                      className="text-red-600 hover:text-red-800 opacity-0 group-hover:opacity-100 transition-opacity"
+                      disabled={loading}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* New Video Previews */}
+          {previews.length > 0 && (
+            <div className="mb-4">
+              <h4 className="font-medium text-gray-700 mb-2">New Videos ({previews.length})</h4>
+              <div className="space-y-2 max-h-32 overflow-y-auto">
+                {previews.map((preview, index) => (
+                  <div key={index} className="flex items-center gap-2 p-2 border rounded group">
+                    <Video className="w-10 h-10 text-blue-500 flex-shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm text-gray-600 truncate">{preview.name}</p>
+                      <p className="text-xs text-gray-400">
+                        {(preview.size / 1024 / 1024).toFixed(1)}MB
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => removePreview(index)}
+                      className="text-red-600 hover:text-red-800 opacity-0 group-hover:opacity-100 transition-opacity"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-3 mt-6">
+            <button
+              onClick={onClose}
+              className="px-4 py-2 text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50"
+              disabled={loading}
+            >
+              Cancel
+            </button>
+            {selectedFiles.length > 0 && (
+              <button
+                onClick={uploadVideos}
+                disabled={loading}
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+              >
+                {loading && <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />}
+                {loading ? 'Uploading...' : `Upload ${selectedFiles.length} Videos`}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Recommendation Settings Modal
+const RecommendationSettingsModal = ({ 
+  isOpen, 
+  onClose, 
+  selectedProduct, 
+  onSave 
+}) => {
+  const [settings, setSettings] = useState({
+    alsoShowInOptions: {
+      similarItems: false,
+      othersAlsoBought: false,
+      youMightAlsoLike: false,
+      customOptions: []
+    },
+    recommendationPriority: 1,
+    showInRecommendations: true,
+    customRecommendationText: ''
+  });
+
+  const [newCustomOption, setNewCustomOption] = useState('');
+
+  useEffect(() => {
+    if (selectedProduct && selectedProduct.recommendationSettings) {
+      setSettings(selectedProduct.recommendationSettings);
+    }
+  }, [selectedProduct]);
+
+  const handleToggleOption = (option) => {
+    setSettings(prev => ({
+      ...prev,
+      alsoShowInOptions: {
+        ...prev.alsoShowInOptions,
+        [option]: !prev.alsoShowInOptions[option]
+      }
+    }));
+  };
+
+  const handleAddCustomOption = () => {
+    if (newCustomOption.trim()) {
+      setSettings(prev => ({
+        ...prev,
+        alsoShowInOptions: {
+          ...prev.alsoShowInOptions,
+          customOptions: [...prev.alsoShowInOptions.customOptions, newCustomOption.trim()]
+        }
+      }));
+      setNewCustomOption('');
+    }
+  };
+
+  const handleRemoveCustomOption = (index) => {
+    setSettings(prev => ({
+      ...prev,
+      alsoShowInOptions: {
+        ...prev.alsoShowInOptions,
+        customOptions: prev.alsoShowInOptions.customOptions.filter((_, i) => i !== index)
+      }
+    }));
+  };
+
+  const handleSave = () => {
+    onSave(settings);
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-lg w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+        <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+              <Target className="w-6 h-6 text-purple-600" />
+              Recommendation Settings
+            </h2>
+            <button
+              onClick={onClose}
+              className="text-gray-500 hover:text-gray-700"
+            >
+              <XCircle className="w-6 h-6" />
+            </button>
+          </div>
+          {selectedProduct && (
+            <p className="text-sm text-gray-600 mt-2">
+              Configure recommendations for: <span className="font-medium">{selectedProduct.name}</span>
+            </p>
+          )}
+        </div>
+
+        <div className="p-6 space-y-6">
+          {/* Show in Recommendations Toggle */}
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="font-medium text-gray-900">Show in Recommendations</h3>
+              <p className="text-sm text-gray-600">Enable this product to appear in recommendation sections</p>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.showInRecommendations}
+                onChange={(e) => setSettings(prev => ({ ...prev, showInRecommendations: e.target.checked }))}
+                className="sr-only peer"
+              />
+              <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-purple-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
+            </label>
+          </div>
+
+          {/* Recommendation Priority */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Recommendation Priority (1-10)
+            </label>
+            <input
+              type="number"
+              min="1"
+              max="10"
+              value={settings.recommendationPriority}
+              onChange={(e) => setSettings(prev => ({ ...prev, recommendationPriority: parseInt(e.target.value) || 1 }))}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+            />
+            <p className="text-xs text-gray-500 mt-1">Higher priority items appear first in recommendations</p>
+          </div>
+
+          {/* Also Show In Options */}
+          <div>
+            <h3 className="font-medium text-gray-900 mb-3">Also Show In Options</h3>
+            <div className="space-y-3">
+              {[
+                { key: 'similarItems', label: 'Similar Items', desc: 'Show in "Similar Items" section' },
+                { key: 'othersAlsoBought', label: 'Others Also Bought', desc: 'Show in "Others Also Bought" section' },
+                { key: 'youMightAlsoLike', label: 'You Might Also Like', desc: 'Show in "You Might Also Like" section' }
+              ].map((option) => (
+                <div key={option.key} className="flex items-center justify-between p-3 border border-gray-200 rounded-lg">
+                  <div>
+                    <h4 className="font-medium text-gray-900">{option.label}</h4>
+                    <p className="text-sm text-gray-600">{option.desc}</p>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={selectedItems.includes(item._id)}
-                      onChange={() => handleItemSelect(item._id)}
-                      className="rounded border-gray-300"
+                      checked={settings.alsoShowInOptions[option.key]}
+                      onChange={() => handleToggleOption(option.key)}
+                      className="sr-only peer"
                     />
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="font-medium text-gray-900">{item.name}</div>
-                    <div className="text-sm text-gray-500">{item.category}</div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    {item.images && item.images[0] && (
-                      <img
-                        src={item.images[0]}
-                        alt={item.name}
-                        className="h-10 w-10 rounded-full object-cover"
-                      />
-                    )}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                    ₹{item.price}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="text-sm text-gray-900">
-                      <div className="font-medium">{item.categoryName || 'No category'}</div>
-                      <div className="text-gray-500">{item.subCategoryName || 'No subcategory'}</div>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="flex items-center space-x-2 text-sm text-gray-500">
-                      <div className="flex items-center">
-                        <Package className="w-4 h-4 mr-1" />
-                        {item.images?.length || 0}
-                      </div>
-                      {item.videos && (
-                        <div className="flex items-center">
-                          <Upload className="w-4 h-4 mr-1" />
-                          {item.videos.length}
-                        </div>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${
-                      item.returnable 
-                        ? 'bg-green-100 text-green-800 border-green-300' 
-                        : 'bg-red-100 text-red-800 border-red-300'
-                    }`}>
-                      {item.returnable ? (
-                        <>
-                          <CheckCircle className="w-3 h-3 mr-1" />
-                          Returnable
-                        </>
-                      ) : (
-                        <>
-                          <XCircle className="w-3 h-3 mr-1" />
-                          Non-returnable
-                        </>
-                      )}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <StockStatus 
-                      sizes={item.sizes}
-                      variants={item.variants}
-                      stockSizeOption={item.stockSizeOption}
-                    />
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${getStatusColor(item.status)}`}>
-                      {item.status}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                    <div className="flex space-x-2">
+                    <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-purple-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
+                  </label>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Custom Options */}
+          <div>
+            <h3 className="font-medium text-gray-900 mb-3">Custom Recommendation Sections</h3>
+            <div className="space-y-3">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newCustomOption}
+                  onChange={(e) => setNewCustomOption(e.target.value)}
+                  placeholder="Enter custom section name"
+                  className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+                  onKeyPress={(e) => e.key === 'Enter' && handleAddCustomOption()}
+                />
+                <button
+                  onClick={handleAddCustomOption}
+                  className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 flex items-center gap-2"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add
+                </button>
+              </div>
+              {settings.alsoShowInOptions.customOptions.length > 0 && (
+                <div className="space-y-2">
+                  {settings.alsoShowInOptions.customOptions.map((option, index) => (
+                    <div key={index} className="flex items-center justify-between p-2 bg-gray-50 rounded">
+                      <span className="text-sm text-gray-700">{option}</span>
                       <button
-                        onClick={() => navigate(`/item-management-new/edit/${item._id}`)}
-                        className="text-indigo-600 hover:text-indigo-900"
-                        title="Edit Product"
-                      >
-                        <Edit className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => selectProductForEdit(item)}
-                        className={`${
-                          selectedProductForEdit?._id === item._id
-                            ? 'text-green-600 hover:text-green-900'
-                            : 'text-blue-600 hover:text-blue-900'
-                        }`}
-                        title="Select for Media/Category Edit"
-                      >
-                        <Package className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => {
-                          setItemToDelete(item);
-                          setDeleteModalOpen(true);
-                        }}
-                        className="text-red-600 hover:text-red-900"
-                        title="Delete Product"
+                        onClick={() => handleRemoveCustomOption(index)}
+                        className="text-red-500 hover:text-red-700"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination */}
-        <div className="bg-white px-6 py-3 border-t border-gray-200 flex items-center justify-between">
-          <div className="text-sm text-gray-700">
-            Showing {((currentPage - 1) * itemsPerPage) + 1} to {Math.min(currentPage * itemsPerPage, filteredAndSortedItems.length)} of {filteredAndSortedItems.length} results
-          </div>
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
-              disabled={currentPage === 1}
-              className="p-2 border rounded-md disabled:opacity-50"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <span className="px-3 py-1 text-sm">
-              {currentPage} of {totalPages}
-            </span>
-            <button
-              onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
-              disabled={currentPage === totalPages}
-              className="p-2 border rounded-md disabled:opacity-50"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Status Management Dropdown Section - Removed */}
-
-      {/* Recommendation Settings Dropdown Section */}
-      <div className="bg-white rounded-lg shadow mb-6">
-        <div 
-          className="p-4 border-b border-gray-200 cursor-pointer hover:bg-gray-50 transition-colors"
-          onClick={() => setShowRecommendations(!showRecommendations)}
-        >
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-xl font-semibold text-black">Recommendation Settings</h2>
-              <p className="text-gray-600 text-sm mt-1">
-                {selectedProductForEdit 
-                  ? `Managing recommendations for: ${selectedProductForEdit.name || selectedProductForEdit.productName}`
-                  : 'Select a product from the table above to manage its recommendations'
-                }
-              </p>
-              {selectedProductForEdit && (
-                <div className="flex items-center gap-2 mt-2">
-                  <span className="inline-flex items-center px-2 py-1 bg-purple-100 text-purple-800 text-xs rounded-full">
-                    <Target className="w-3 h-3 mr-1" />
-                    Selected Product
-                  </span>
-                </div>
-              )}
-            </div>
-            <ChevronDown 
-              className={`w-5 h-5 text-gray-400 transition-transform ${
-                showRecommendations ? 'transform rotate-180' : ''
-              }`}
-            />
-          </div>
-        </div>
-        
-        {showRecommendations && (
-          <div className="p-6 space-y-6">
-            {!selectedProductForEdit ? (
-              <div className="text-center py-8">
-                <Target className="w-16 h-16 mx-auto text-gray-300 mb-4" />
-                <h3 className="text-lg font-medium text-gray-900 mb-2">No Product Selected</h3>
-                <p className="text-gray-500 mb-4">
-                  Please select a product from the table above using the 📦 button to manage its recommendations
-                </p>
-              </div>
-            ) : (
-              <>
-                {/* Product Info Banner */}
-                <div className="bg-purple-50 border border-purple-200 rounded-lg p-4 mb-6">
-                  <div className="flex items-center gap-3">
-                    <Package className="w-5 h-5 text-purple-600" />
-                    <div>
-                      <h4 className="font-medium text-purple-900">
-                        {selectedProductForEdit.name || selectedProductForEdit.productName}
-                      </h4>
-                      <p className="text-sm text-purple-600">
-                        Managing recommendations for this product
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Recommendation Type Selection */}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-3">Recommendation Type</label>
-                  <div className="grid grid-cols-2 gap-4">
-                    <button
-                      onClick={() => setRecommendationType('you_may_also_like')}
-                      className={`p-4 border rounded-lg text-left transition-colors ${
-                        recommendationType === 'you_may_also_like' 
-                          ? 'border-purple-500 bg-purple-50 text-purple-700' 
-                          : 'border-gray-300 hover:border-gray-400'
-                      }`}
-                    >
-                      <Heart className="w-5 h-5 mb-2" />
-                      <h4 className="font-medium">You May Also Like</h4>
-                      <p className="text-sm text-gray-500">Similar products based on category and features</p>
-                    </button>
-                    <button
-                      onClick={() => setRecommendationType('others_also_bought')}
-                      className={`p-4 border rounded-lg text-left transition-colors ${
-                        recommendationType === 'others_also_bought' 
-                          ? 'border-purple-500 bg-purple-50 text-purple-700' 
-                          : 'border-gray-300 hover:border-gray-400'
-                      }`}
-                    >
-                      <ShoppingCart className="w-5 h-5 mb-2" />
-                      <h4 className="font-medium">Others Also Bought</h4>
-                      <p className="text-sm text-gray-500">Frequently bought together items</p>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Recommendation Actions */}
-                <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
-                  <div className="flex items-center gap-4">
-                    <div className="flex items-center gap-2">
-                      <div className={`w-3 h-3 rounded-full ${recommendationType ? 'bg-green-500' : 'bg-gray-300'}`}></div>
-                      <span className="text-sm font-medium">
-                        Type: {recommendationType === 'you_may_also_like' ? 'You May Also Like' : recommendationType === 'others_also_bought' ? 'Others Also Bought' : 'Not selected'}
-                      </span>
-                    </div>
-                  </div>
-                  <button 
-                    className="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 transition-colors text-sm font-medium"
-                    disabled={!recommendationType}
-                  >
-                    Configure Recommendations
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Status Management Dropdown Section */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 mb-6">
-        <div 
-          className="p-4 border-b border-gray-200 cursor-pointer hover:bg-gray-50 transition-colors"
-          onClick={() => setShowStatusManagement(!showStatusManagement)}
-        >
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-xl font-semibold text-black">Status Management</h2>
-              <p className="text-gray-600 text-sm mt-1">
-                {selectedProductForEdit 
-                  ? `Managing status for: ${selectedProductForEdit.name || selectedProductForEdit.productName}`
-                  : 'Select a product from the table above to manage its status'
-                }
-              </p>
-              {selectedProductForEdit && (
-                <div className="flex items-center gap-2 mt-2">
-                  <span className="inline-flex items-center px-2 py-1 bg-blue-100 text-blue-800 text-xs rounded-full">
-                    <Clock className="w-3 h-3 mr-1" />
-                    Selected Product
-                  </span>
-                </div>
-              )}
-            </div>
-            <ChevronDown 
-              className={`w-5 h-5 text-gray-400 transition-transform ${
-                showStatusManagement ? 'transform rotate-180' : ''
-              }`}
-            />
-          </div>
-        </div>
-        
-        {showStatusManagement && (
-          <div className="p-6 space-y-6">
-            {!selectedProductForEdit ? (
-              <div className="text-center py-8">
-                <Clock className="w-16 h-16 mx-auto text-gray-300 mb-4" />
-                <h3 className="text-lg font-medium text-gray-900 mb-2">No Product Selected</h3>
-                <p className="text-gray-500 mb-4">
-                  Please select a product from the table above using the 📦 button to manage its status
-                </p>
-              </div>
-            ) : (
-              <>
-                {/* Product Info Banner */}
-                <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
-                  <div className="flex items-center gap-3">
-                    <Package className="w-5 h-5 text-blue-600" />
-                    <div>
-                      <h4 className="font-medium text-blue-900">
-                        {selectedProductForEdit.name || selectedProductForEdit.productName}
-                      </h4>
-                      <p className="text-sm text-blue-600">
-                        Managing status for this product
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Status Options */}
-                <div className="space-y-3">
-                  {statusOptions.map(option => (
-                    <button
-                      key={option.value}
-                      onClick={() => {
-                        handleStatusChange(selectedProductForEdit, option.value);
-                      }}
-                      disabled={statusLoading[selectedProductForEdit.itemId || selectedProductForEdit._id]}
-                      className={`w-full p-3 rounded border text-sm transition-all text-left disabled:opacity-50 disabled:cursor-not-allowed ${
-                        (selectedProductForEdit.status || 'draft') === option.value 
-                          ? 'border-blue-500 bg-blue-50' 
-                          : 'border-gray-200 hover:border-gray-300'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className={`w-3 h-3 rounded-full ${option.color.split(' ')[0]}`}></div>
-                        <span className="font-medium">{option.label}</span>
-                        {statusLoading[selectedProductForEdit.itemId || selectedProductForEdit._id] && option.value !== (selectedProductForEdit.status || 'draft') && (
-                          <div className="ml-auto">
-                            <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-                          </div>
-                        )}
-                      </div>
-                    </button>
                   ))}
                 </div>
-              </>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Recommendation Settings Dropdown Section */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 mb-6">
-        <div 
-          className="p-4 border-b border-gray-200 cursor-pointer hover:bg-gray-50 transition-colors"
-          onClick={() => setShowRecommendationSettings(!showRecommendationSettings)}
-        >
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-xl font-semibold text-black">Recommendation Settings</h2>
-              <p className="text-gray-600 text-sm mt-1">
-                {selectedProductForEdit 
-                  ? `Managing recommendations for: ${selectedProductForEdit.name || selectedProductForEdit.productName}`
-                  : 'Select a product from the table above to manage its recommendations'
-                }
-              </p>
-              {selectedProductForEdit && (
-                <div className="flex items-center gap-2 mt-2">
-                  <span className="inline-flex items-center px-2 py-1 bg-blue-100 text-blue-800 text-xs rounded-full">
-                    <Heart className="w-3 h-3 mr-1" />
-                    Selected Product
-                  </span>
-                </div>
               )}
             </div>
-            <ChevronDown 
-              className={`w-5 h-5 text-gray-400 transition-transform ${
-                showRecommendationSettings ? 'transform rotate-180' : ''
-              }`}
+          </div>
+
+          {/* Custom Recommendation Text */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Custom Recommendation Text (Optional)
+            </label>
+            <textarea
+              value={settings.customRecommendationText}
+              onChange={(e) => setSettings(prev => ({ ...prev, customRecommendationText: e.target.value }))}
+              placeholder="Add custom text to show with this product in recommendations"
+              rows="3"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
             />
           </div>
         </div>
-        
-        {showRecommendationSettings && (
-          <div className="p-6 space-y-6">
-            {!selectedProductForEdit ? (
-              <div className="text-center py-8">
-                <Heart className="w-16 h-16 mx-auto text-gray-300 mb-4" />
-                <h3 className="text-lg font-medium text-gray-900 mb-2">No Product Selected</h3>
-                <p className="text-gray-500 mb-4">
-                  Please select a product from the table above using the 📦 button to manage its recommendations
-                </p>
+
+        <div className="sticky bottom-0 bg-white border-t border-gray-200 px-6 py-4 flex justify-end gap-3">
+          <button
+            onClick={onClose}
+            className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleSave}
+            className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 flex items-center gap-2"
+          >
+            <CheckCircle className="w-4 h-4" />
+            Save Settings
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Product Management Modal
+const ProductManagementModal = ({ 
+  isOpen, 
+  onClose, 
+  selectedProducts = [], 
+  onBulkUpdate 
+}) => {
+  const [settings, setSettings] = useState({
+    isActive: true,
+    displayOrder: 1,
+    reviewSettings: {
+      allowReviews: true,
+      requireModeration: false,
+      minRating: 1,
+      maxRating: 5
+    },
+    returnSettings: {
+      returnable: true,
+      returnWindow: 30,
+      returnConditions: 'original_condition'
+    },
+    visibilitySettings: {
+      showInSearch: true,
+      showInCategory: true,
+      showInRecommendations: true,
+      featuredProduct: false
+    },
+    inventorySettings: {
+      trackInventory: true,
+      lowStockThreshold: 10,
+      allowBackorders: false
+    }
+  });
+
+  const [bulkOperationType, setBulkOperationType] = useState('update');
+
+  const handleSave = () => {
+    const updateData = {
+      type: bulkOperationType,
+      productIds: selectedProducts.map(p => p._id || p.id),
+      settings: settings
+    };
+    onBulkUpdate(updateData);
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-lg w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+        <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+              <Settings className="w-6 h-6 text-green-600" />
+              Product Management Settings
+            </h2>
+            <button
+              onClick={onClose}
+              className="text-gray-500 hover:text-gray-700"
+            >
+              <XCircle className="w-6 h-6" />
+            </button>
+          </div>
+          <p className="text-sm text-gray-600 mt-2">
+            {selectedProducts.length > 0 
+              ? `Managing ${selectedProducts.length} selected products`
+              : 'Configure product management settings'
+            }
+          </p>
+        </div>
+
+        <div className="p-6">
+          {/* Bulk Operation Type */}
+          <div className="mb-6">
+            <h3 className="font-medium text-gray-900 mb-3">Operation Type</h3>
+            <div className="flex gap-4">
+              {[
+                { key: 'update', label: 'Update Settings', desc: 'Update selected products with new settings' },
+                { key: 'activate', label: 'Activate Products', desc: 'Activate all selected products' },
+                { key: 'deactivate', label: 'Deactivate Products', desc: 'Deactivate all selected products' },
+                { key: 'feature', label: 'Feature Products', desc: 'Mark products as featured' }
+              ].map((type) => (
+                <label key={type.key} className="flex-1">
+                  <input
+                    type="radio"
+                    name="operationType"
+                    value={type.key}
+                    checked={bulkOperationType === type.key}
+                    onChange={(e) => setBulkOperationType(e.target.value)}
+                    className="sr-only peer"
+                  />
+                  <div className="p-4 border-2 border-gray-200 rounded-lg cursor-pointer peer-checked:border-green-500 peer-checked:bg-green-50 hover:border-green-300">
+                    <h4 className="font-medium text-gray-900">{type.label}</h4>
+                    <p className="text-sm text-gray-600 mt-1">{type.desc}</p>
+                  </div>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* General Settings */}
+            <div className="space-y-6">
+              <div>
+                <h3 className="font-medium text-gray-900 mb-4">General Settings</h3>
+                
+                {/* Active Status */}
+                <div className="flex items-center justify-between p-3 border border-gray-200 rounded-lg mb-3">
+                  <div>
+                    <h4 className="font-medium text-gray-900">Product Status</h4>
+                    <p className="text-sm text-gray-600">Enable or disable product visibility</p>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settings.isActive}
+                      onChange={(e) => setSettings(prev => ({ ...prev, isActive: e.target.checked }))}
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-green-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-600"></div>
+                  </label>
+                </div>
+
+                {/* Display Order */}
+                <div className="mb-3">
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Display Order
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={settings.displayOrder}
+                    onChange={(e) => setSettings(prev => ({ ...prev, displayOrder: parseInt(e.target.value) || 1 }))}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                  />
+                  <p className="text-xs text-gray-500 mt-1">Lower numbers appear first</p>
+                </div>
               </div>
-            ) : (
-              <>
-                {/* Product Info Banner */}
-                <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
-                  <div className="flex items-center gap-3">
-                    <Package className="w-5 h-5 text-blue-600" />
+
+              {/* Review Settings */}
+              <div>
+                <h3 className="font-medium text-gray-900 mb-4">Review Settings</h3>
+                
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between p-3 border border-gray-200 rounded-lg">
                     <div>
-                      <h4 className="font-medium text-blue-900">
-                        {selectedProductForEdit.name || selectedProductForEdit.productName}
-                      </h4>
-                      <p className="text-sm text-blue-600">
-                        Managing recommendations for this product
-                      </p>
+                      <h4 className="font-medium text-gray-900">Allow Reviews</h4>
+                      <p className="text-sm text-gray-600">Enable customer reviews</p>
                     </div>
+                    <label className="relative inline-flex items-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.reviewSettings.allowReviews}
+                        onChange={(e) => setSettings(prev => ({
+                          ...prev,
+                          reviewSettings: { ...prev.reviewSettings, allowReviews: e.target.checked }
+                        }))}
+                        className="sr-only peer"
+                      />
+                      <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-green-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-600"></div>
+                    </label>
+                  </div>
+
+                  <div className="flex items-center justify-between p-3 border border-gray-200 rounded-lg">
+                    <div>
+                      <h4 className="font-medium text-gray-900">Require Moderation</h4>
+                      <p className="text-sm text-gray-600">Review before publishing</p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.reviewSettings.requireModeration}
+                        onChange={(e) => setSettings(prev => ({
+                          ...prev,
+                          reviewSettings: { ...prev.reviewSettings, requireModeration: e.target.checked }
+                        }))}
+                        className="sr-only peer"
+                      />
+                      <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-green-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-600"></div>
+                    </label>
                   </div>
                 </div>
-
-                {/* Recommendation Options */}
-                <div className="space-y-3">
-                  <button
-                    onClick={() => handleAddToRecommendations(selectedProductForEdit, 'youMayAlsoLike')}
-                    className="w-full p-3 border border-gray-200 rounded hover:bg-gray-50 transition-colors text-left"
-                  >
-                    <div className="flex items-center gap-3">
-                      <Heart className="w-5 h-5 text-red-500" />
-                      <div>
-                        <div className="text-sm font-medium">You May Also Like</div>
-                        <div className="text-xs text-gray-500">Add to recommendation</div>
-                      </div>
-                    </div>
-                  </button>
-                  <button
-                    onClick={() => handleAddToRecommendations(selectedProductForEdit, 'othersAlsoBought')}
-                    className="w-full p-3 border border-gray-200 rounded hover:bg-gray-50 transition-colors text-left"
-                  >
-                    <div className="flex items-center gap-3">
-                      <Users className="w-5 h-5 text-blue-500" />
-                      <div>
-                        <div className="text-sm font-medium">Others Also Bought</div>
-                        <div className="text-xs text-gray-500">Add to cross-sell</div>
-                      </div>
-                    </div>
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Product Management Dropdown Section */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 mb-6">
-        <div 
-          className="p-4 border-b border-gray-200 cursor-pointer hover:bg-gray-50 transition-colors"
-          onClick={() => setShowProductManagement(!showProductManagement)}
-        >
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-xl font-semibold text-black">Product Management</h2>
-              <p className="text-gray-600 text-sm mt-1">
-                {selectedProductForEdit 
-                  ? `Advanced management for: ${selectedProductForEdit.name || selectedProductForEdit.productName}`
-                  : 'Select a product from the table above to access advanced management options'
-                }
-              </p>
-              {selectedProductForEdit && (
-                <div className="flex items-center gap-2 mt-2">
-                  <span className="inline-flex items-center px-2 py-1 bg-blue-100 text-blue-800 text-xs rounded-full">
-                    <Package className="w-3 h-3 mr-1" />
-                    Selected Product
-                  </span>
-                </div>
-              )}
+              </div>
             </div>
-            <ChevronDown 
-              className={`w-5 h-5 text-gray-400 transition-transform ${
-                showProductManagement ? 'transform rotate-180' : ''
-              }`}
-            />
+
+            {/* Return & Visibility Settings */}
+            <div className="space-y-6">
+              {/* Return Settings */}
+              <div>
+                <h3 className="font-medium text-gray-900 mb-4">Return Settings</h3>
+                
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between p-3 border border-gray-200 rounded-lg">
+                    <div>
+                      <h4 className="font-medium text-gray-900">Returnable</h4>
+                      <p className="text-sm text-gray-600">Allow returns for this product</p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.returnSettings.returnable}
+                        onChange={(e) => setSettings(prev => ({
+                          ...prev,
+                          returnSettings: { ...prev.returnSettings, returnable: e.target.checked }
+                        }))}
+                        className="sr-only peer"
+                      />
+                      <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-green-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-600"></div>
+                    </label>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Return Window (Days)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="365"
+                      value={settings.returnSettings.returnWindow}
+                      onChange={(e) => setSettings(prev => ({
+                        ...prev,
+                        returnSettings: { ...prev.returnSettings, returnWindow: parseInt(e.target.value) || 30 }
+                      }))}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Return Conditions
+                    </label>
+                    <select
+                      value={settings.returnSettings.returnConditions}
+                      onChange={(e) => setSettings(prev => ({
+                        ...prev,
+                        returnSettings: { ...prev.returnSettings, returnConditions: e.target.value }
+                      }))}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                    >
+                      <option value="original_condition">Original Condition</option>
+                      <option value="unopened_only">Unopened Only</option>
+                      <option value="any_condition">Any Condition</option>
+                      <option value="custom">Custom Conditions</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Visibility Settings */}
+              <div>
+                <h3 className="font-medium text-gray-900 mb-4">Visibility Settings</h3>
+                
+                <div className="space-y-3">
+                  {[
+                    { key: 'showInSearch', label: 'Show in Search', desc: 'Include in search results' },
+                    { key: 'showInCategory', label: 'Show in Category', desc: 'Display in category pages' },
+                    { key: 'showInRecommendations', label: 'Show in Recommendations', desc: 'Include in recommendation sections' },
+                    { key: 'featuredProduct', label: 'Featured Product', desc: 'Mark as featured product' }
+                  ].map((setting) => (
+                    <div key={setting.key} className="flex items-center justify-between p-3 border border-gray-200 rounded-lg">
+                      <div>
+                        <h4 className="font-medium text-gray-900">{setting.label}</h4>
+                        <p className="text-sm text-gray-600">{setting.desc}</p>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settings.visibilitySettings[setting.key]}
+                          onChange={(e) => setSettings(prev => ({
+                            ...prev,
+                            visibilitySettings: { ...prev.visibilitySettings, [setting.key]: e.target.checked }
+                          }))}
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-green-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-600"></div>
+                      </label>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Inventory Settings */}
+              <div>
+                <h3 className="font-medium text-gray-900 mb-4">Inventory Settings</h3>
+                
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between p-3 border border-gray-200 rounded-lg">
+                    <div>
+                      <h4 className="font-medium text-gray-900">Track Inventory</h4>
+                      <p className="text-sm text-gray-600">Monitor stock levels</p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.inventorySettings.trackInventory}
+                        onChange={(e) => setSettings(prev => ({
+                          ...prev,
+                          inventorySettings: { ...prev.inventorySettings, trackInventory: e.target.checked }
+                        }))}
+                        className="sr-only peer"
+                      />
+                      <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-green-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-600"></div>
+                    </label>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Low Stock Threshold
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={settings.inventorySettings.lowStockThreshold}
+                      onChange={(e) => setSettings(prev => ({
+                        ...prev,
+                        inventorySettings: { ...prev.inventorySettings, lowStockThreshold: parseInt(e.target.value) || 10 }
+                      }))}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between p-3 border border-gray-200 rounded-lg">
+                    <div>
+                      <h4 className="font-medium text-gray-900">Allow Backorders</h4>
+                      <p className="text-sm text-gray-600">Accept orders when out of stock</p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.inventorySettings.allowBackorders}
+                        onChange={(e) => setSettings(prev => ({
+                          ...prev,
+                          inventorySettings: { ...prev.inventorySettings, allowBackorders: e.target.checked }
+                        }))}
+                        className="sr-only peer"
+                      />
+                      <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-green-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-600"></div>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
-        
-        {showProductManagement && (
-          <div className="p-6 space-y-6">
-            {!selectedProductForEdit ? (
-              <div className="text-center py-8">
-                <Package className="w-16 h-16 mx-auto text-gray-300 mb-4" />
-                <h3 className="text-lg font-medium text-gray-900 mb-2">No Product Selected</h3>
-                <p className="text-gray-500 mb-4">
-                  Please select a product from the table above using the 📦 button to access management options
-                </p>
-              </div>
-            ) : (
-              <>
-                {/* Product Info Banner */}
-                <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
-                  <div className="flex items-center gap-3">
-                    <Package className="w-5 h-5 text-blue-600" />
-                    <div>
-                      <h4 className="font-medium text-blue-900">
-                        {selectedProductForEdit.name || selectedProductForEdit.productName}
-                      </h4>
-                      <p className="text-sm text-blue-600">
-                        Advanced management options for this product
-                      </p>
-                    </div>
-                  </div>
-                </div>
 
-                {/* Management Options */}
-                <div className="space-y-3">
-                  <button
-                    onClick={() => handleMoveToSale(selectedProductForEdit)}
-                    className="w-full p-3 border border-gray-200 rounded hover:bg-gray-50 transition-colors text-left"
-                  >
-                    <div className="flex items-center gap-3">
-                      <Tag className="w-5 h-5 text-green-500" />
-                      <div>
-                        <div className="text-sm font-medium">Move to Sale</div>
-                        <div className="text-xs text-gray-500">Apply discount</div>
-                      </div>
-                    </div>
-                  </button>
-                  <button
-                    onClick={() => handleKeepCopyAndMove(selectedProductForEdit)}
-                    className="w-full p-3 border border-gray-200 rounded hover:bg-gray-50 transition-colors text-left"
-                  >
-                    <div className="flex items-center gap-3">
-                      <Copy className="w-5 h-5 text-blue-500" />
-                      <div>
-                        <div className="text-sm font-medium">Keep Copy & Move</div>
-                        <div className="text-xs text-gray-500">Duplicate first</div>
-                      </div>
-                    </div>
-                  </button>
-                  <button
-                    onClick={() => handleMoveToEyx(selectedProductForEdit)}
-                    className="w-full p-3 border border-gray-200 rounded hover:bg-gray-50 transition-colors text-left"
-                  >
-                    <div className="flex items-center gap-3">
-                      <ExternalLink className="w-5 h-5 text-purple-500" />
-                      <div>
-                        <div className="text-sm font-medium">Move to EYX</div>
-                        <div className="text-xs text-gray-500">Transfer platform</div>
-                      </div>
-                    </div>
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
+        <div className="sticky bottom-0 bg-white border-t border-gray-200 px-6 py-4 flex justify-end gap-3">
+          <button
+            onClick={onClose}
+            className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleSave}
+            className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 flex items-center gap-2"
+          >
+            <CheckCircle className="w-4 h-4" />
+            Apply Settings
+          </button>
+        </div>
       </div>
-
-      {/* Delete Confirmation Modal */}
-      <DeleteConfirmationModal
-        isOpen={deleteModalOpen}
-        onClose={() => {
-          setDeleteModalOpen(false);
-          setItemToDelete(null);
-        }}
-        onConfirm={() => {
-          if (itemToDelete) {
-            handleDeleteItem(itemToDelete._id);
-            setDeleteModalOpen(false);
-            setItemToDelete(null);
-          }
-        }}
-        itemName={itemToDelete?.name}
-      />
     </div>
   );
 };

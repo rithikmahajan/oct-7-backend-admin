@@ -39,12 +39,30 @@ export const itemAPI = {
   getItemsBySubCategory: (subCategoryId) => API.get(`/items/subcategory/${subCategoryId}`),
   getItemStatistics: () => API.get('/items/statistics'),
   
-  // NEW SIMPLIFIED FLOW - No authentication required initially
-  createItem: (itemData) => API.post('/items/create-draft', itemData), // New simplified endpoint
-  updateItem: (itemId, itemData) => API.put(`/items/${itemId}`, itemData),
+  // CRUD operations - consistent and authenticated
+  createItem: (itemData) => API.post('/items', itemData, {
+    timeout: 30000,
+  }),
+  updateItem: (itemId, itemData) => API.put(`/items/${itemId}`, itemData, {
+    timeout: 30000,
+  }),
   deleteItem: (itemId) => API.delete(`/items/${itemId}`),
   
-  // Media upload endpoints
+  // Media upload endpoints - NEW FILE UPLOAD SYSTEM
+  uploadImages: (itemId, formData, config = {}) => API.post(`/item-media/upload-images/${itemId}`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000, // 60 second timeout for multiple image uploads
+    ...config
+  }),
+  uploadVideos: (itemId, formData, config = {}) => API.post(`/item-media/upload-videos/${itemId}`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 120000, // 2 minute timeout for video uploads
+    ...config
+  }),
+  deleteImage: (itemId, imageIndex) => API.delete(`/item-media/delete-image/${itemId}/${imageIndex}`),
+  deleteVideo: (itemId, videoIndex) => API.delete(`/item-media/delete-video/${itemId}/${videoIndex}`),
+  
+  // Legacy media upload endpoints (deprecated - for backwards compatibility)
   uploadImage: (formData, config = {}) => API.post('/items/upload-image', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 30000, // 30 second timeout for uploads
@@ -73,16 +91,39 @@ export const itemAPI = {
   updateAlsoShowInOptions: (itemId, optionsData) => API.put(`/items/${itemId}/also-show-options`, optionsData),
   
   // Phase 5: Update product status (draft → schedule → live)
-  updateProductStatus: (itemId, statusData) => API.put(`/items/${itemId}/status`, statusData),
+  updateProductStatus: (itemId, statusData) => {
+    console.log('🔧 API updateProductStatus called with:', { itemId, statusData });
+    
+    if (!itemId) {
+      console.error('❌ API updateProductStatus: itemId is missing!');
+      throw new Error('Item ID is required for status update');
+    }
+    
+    return API.put(`/items/${itemId}/status`, statusData);
+  },
   
   // Get scheduled items summary
   getScheduledItemsSummary: () => API.get('/items/scheduled-summary'),
   
   // Utility endpoints for the new flow
-  getProductById: (itemId) => API.get(`/items/product/${itemId}`), // Supports both ObjectId and itemId
+  getProductById: (itemId) => API.get(`/items/${itemId}`), // Updated to match backend route
   getProductsByStatus: (status, params = {}) => API.get(`/items/status/${status}`, { params }),
   updateProductSizes: (itemId, sizesData) => API.put(`/items/${itemId}/sizes`, sizesData),
   updateReviewSettings: (itemId, settingsData) => API.put(`/items/${itemId}/review-settings`, settingsData),
+  
+  // Recommendation Settings
+  getRecommendationSettings: (itemId) => API.get(`/items/${itemId}/recommendation-settings`),
+  updateRecommendationSettings: (itemId, settingsData) => API.put(`/items/${itemId}/recommendation-settings`, settingsData),
+  
+  // Product Management Settings
+  getProductManagementSettings: (itemId) => API.get(`/items/${itemId}/management-settings`),
+  updateProductManagementSettings: (itemId, settingsData) => API.put(`/items/${itemId}/management-settings`, settingsData),
+  
+  // Bulk operations
+  bulkUpdateProductSettings: (itemIds, updateData) => API.put('/items/bulk/management-settings', { itemIds, updateData }),
+  
+  // Dynamic filters
+  fetchDynamicFilters: () => API.get('/filters'),
   
   // Item details
   getItemDetails: (itemId) => API.get(`/item-details/${itemId}`),
@@ -94,6 +135,30 @@ export const itemAPI = {
   updateItemsDisplayOrder: (items) => API.put('/items/items-display-order', { items }),
   updateCategoriesDisplayOrder: (categories) => API.put('/items/categories-display-order', { categories }),
   updateSubCategoriesDisplayOrder: (subcategories) => API.put('/items/subcategories-display-order', { subcategories }),
+  
+  // New Product Management Functions
+  fetchProducts: (params = {}) => API.get('/items', { params }),
+  fetchProductsByStatus: (status, params = {}) => API.get(`/items/status/${status}`, { params }),
+  updateDraftConfiguration: (configData) => API.put('/items/draft-configuration', configData),
+  deleteProduct: (productId) => API.delete(`/items/${productId}`),
+  uploadProductImages: (productId, images) => {
+    const formData = new FormData();
+    images.forEach(image => formData.append('images', image));
+    return API.post(`/item-media/upload-images/${productId}`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000 // 60 second timeout for multiple image uploads
+    });
+  },
+  uploadProductVideos: (productId, videos) => {
+    const formData = new FormData();
+    videos.forEach(video => formData.append('videos', video));
+    return API.post(`/item-media/upload-videos/${productId}`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000 // 2 minute timeout for video uploads
+    });
+  },
+  deleteProductImage: (productId, imageId) => API.delete(`/item-media/delete-image/${productId}/${imageId}`),
+  deleteProductVideo: (productId, videoId) => API.delete(`/item-media/delete-video/${productId}/${videoId}`),
 };
 
 // Category API endpoints

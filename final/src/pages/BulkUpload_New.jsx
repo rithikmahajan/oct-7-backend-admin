@@ -297,7 +297,7 @@ const ItemManagementBulkUpload = () => {
           <div className="flex items-center justify-between py-6">
             <div className="flex items-center gap-4">
               <button
-                onClick={() => navigate('/item-management')}
+                onClick={() => navigate('/item-management-new')}
                 className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
               >
                 <ArrowLeft className="w-6 h-6 text-gray-600" />
@@ -497,7 +497,7 @@ const ItemManagementBulkUpload = () => {
             
             <div className="mt-6 flex gap-3">
               <button
-                onClick={() => navigate('/item-management')}
+                onClick={() => navigate('/item-management-new')}
                 className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
               >
                 <Eye className="w-5 h-5" />

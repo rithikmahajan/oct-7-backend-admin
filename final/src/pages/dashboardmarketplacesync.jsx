@@ -17,6 +17,7 @@ import {
   Settings,
   RefreshCw,
 } from "lucide-react";
+import ScrollToTop from "../components/ScrollToTop";
 
 // Constants for marketplace sync
 const PRODUCT_SYNC_HEADERS = [
@@ -562,6 +563,9 @@ const DashboardMarketplaceSync = memo(() => {
       <MarketplaceConnectionsSection marketplaces={marketplaces} />
       <SyncLogsSection syncLogs={syncLogs} />
       <MarketplaceSettingsSection />
+      
+      {/* Scroll to Top Button */}
+      <ScrollToTop />
     </div>
   );
 });

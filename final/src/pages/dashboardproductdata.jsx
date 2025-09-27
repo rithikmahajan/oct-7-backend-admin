@@ -42,30 +42,9 @@ import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import "jspdf-autotable";
 import { DateRangePicker, calculateDateRange, formatDateRange } from "./dashboardview";
+import ScrollToTop from "../components/ScrollToTop";
 
-// Redux imports for real-time product data
-import {
-  fetchItems,
-  createItem,
-  updateItem,
-  deleteItem,
-  publishItem,
-  updateItemStatus,
-  fetchCategories,
-  fetchSubCategories,
-  clearError,
-  clearSuccessMessage,
-  selectItemsItems,
-  selectItemsLoading,
-  selectItemsError,
-  selectCurrentItem,
-  selectCategories,
-  selectSubCategories,
-  selectSuccessMessage,
-  selectUpdateLoading,
-  selectCreateLoading,
-  selectDeleteLoading,
-} from "../store/slices/itemSlice";
+// Removed imports from deleted itemSlice - using mock data for dashboard instead
 
 // Mock product data generator
 const generateMockProducts = () => [
@@ -541,9 +520,9 @@ const ProductTable = memo(({ products, onUpdateStatus, onDeleteProduct, onViewPr
   };
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border-2 border-gray-200 overflow-hidden">
+    <div className="bg-white rounded-xl shadow-sm border-2 border-gray-200 overflow-hidden mb-6">
       <div className="overflow-x-auto">
-        <table className="w-full">
+        <table className="w-full table-fixed">
           <thead className="bg-gray-50">
             <tr>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -1041,7 +1020,7 @@ const DashboardProductData = memo(() => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-20">
       {/* Real-time Database Dashboard Status */}
       <div className="bg-gradient-to-r from-green-50 to-blue-50 rounded-xl shadow-sm border-2 border-green-200 p-6 print-clean print-header">
         <div className="flex items-center justify-between mb-4">
@@ -1316,6 +1295,9 @@ const DashboardProductData = memo(() => {
           />
         </div>
       )}
+
+      {/* Scroll to Top Button */}
+      <ScrollToTop />
     </div>
   );
 });

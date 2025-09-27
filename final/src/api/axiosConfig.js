@@ -5,6 +5,8 @@ if (!baseURL || baseURL.includes('3000') || baseURL.includes('3001')) {
   baseURL = 'http://localhost:8080/api';
 }
 
+console.log('🔧 API Base URL:', baseURL);
+
 const API = axios.create({
   baseURL: baseURL,
   timeout: 30000,
@@ -15,13 +17,34 @@ const API = axios.create({
 
 API.interceptors.request.use(
   (config) => {
+    console.log(`🚀 API Request: ${config.method?.toUpperCase()} ${config.baseURL}${config.url}`);
+    
     const token = localStorage.getItem('authToken');
     if (token && token !== 'null' && token !== 'undefined') {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    
+    // If sending FormData, remove Content-Type header to let axios set it automatically
+    if (config.data instanceof FormData) {
+      delete config.headers['Content-Type'];
+    }
+    
     return config;
   },
   (error) => {
+    console.error('🚨 API Request Error:', error);
+    return Promise.reject(error);
+  }
+);
+
+API.interceptors.response.use(
+  (response) => {
+    console.log(`✅ API Response: ${response.status} ${response.config?.method?.toUpperCase()} ${response.config?.url}`);
+    return response;
+  },
+  (error) => {
+    console.error(`❌ API Response Error: ${error.response?.status} ${error.config?.method?.toUpperCase()} ${error.config?.url}`);
+    console.error('Error details:', error.response?.data);
     return Promise.reject(error);
   }
 );

@@ -32,10 +32,6 @@ import Products from "./pages/Products";
 import UploadCategory from "./pages/UploadCategory";
 import SubCategory from "./pages/SubCategory";
 import SingleProductUpload from "./components/SingleProductUpload";
-import ItemManagementSingleProductUpload from "./pages/itemmanagementsingleproductupload";
-import ItemManagementEditPage from "./pages/itemmanagementeditpage";
-import ItemManagementBulkUpload from "./pages/itemmanagementbulkupload";
-import ItemManagement from "./pages/ItemManagement";
 
 // NEW CLEAN COMPONENTS - Fixed infinite loop issues
 import ItemManagementNew from "./pages/ItemManagement_New";
@@ -167,9 +163,6 @@ const App = () => {
           <Route path="/inbox" element={<Inbox />} />
 
           {/* ===== PRODUCT MANAGEMENT ===== */}
-          <Route path="/item-management" element={<ItemManagement />} />
-          <Route path="/item-management/edit/:id" element={<ItemManagementEditPage />} />
-          <Route path="/item-management-bulk-upload" element={<ItemManagementBulkUpload />} />
           
           {/* NEW CLEAN COMPONENTS - Testing Routes */}
           <Route path="/item-management-new" element={<ItemManagementNew />} />
@@ -178,11 +171,6 @@ const App = () => {
           <Route path="/single-product-upload-new" element={<SingleProductUploadNew />} />
           <Route path="/single-product-upload-new/:id" element={<SingleProductUploadNew />} />
           
-          <Route path="/admin/products" element={<ItemManagement />} />
-          <Route path="/admin/products/new" element={<ItemManagement />} />
-          <Route path="/admin/products/edit/:id" element={<ItemManagementEditPage />} />
-          <Route path="/admin/products/view/:id" element={<ItemManagement />} />
-
           <Route path="/products" element={<Products />} />
           
           {/* ===== SAVE FOR LATER ===== */}
@@ -193,14 +181,6 @@ const App = () => {
           <Route
             path="/single-product-upload"
             element={<SingleProductUpload />}
-          />
-          <Route
-            path="/upload-product"
-            element={<ItemManagementSingleProductUpload />}
-          />
-          <Route
-            path="/upload-product/:id"
-            element={<ItemManagementSingleProductUpload />}
           />
           <Route
             path="/single-product-upload-complex"

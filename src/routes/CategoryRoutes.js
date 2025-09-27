@@ -25,30 +25,35 @@ CategoryRouter.post(
   upload.single("image"), // Handle single file upload (field name: "image")
   async (req, res) => {
     try {
-      console.log("req.file", req.file); // Log uploaded file details for debugging
-      console.log("req.body", req.body); // Log request body for debugging
+      console.log("ROUTE - Creating category:");
+      console.log("ROUTE - req.file:", req.file ? { name: req.file.originalname, size: req.file.size, type: req.file.mimetype } : null);
+      console.log("ROUTE - req.body:", req.body);
+
+      // Validate required fields
+      if (!req.body.name || !req.body.name.trim()) {
+        return res.status(400).json(ApiResponse(null, "Category name is required", false, 400));
+      }
 
       // Check if an image file was uploaded
       if (!req.file) {
-        return res
-          .status(400)
-          .json(ApiResponse(null, "No file uploaded", false, 400));
+        return res.status(400).json(ApiResponse(null, "Image file is required", false, 400));
       }
 
-      // Check for duplicate category name
-      const existingCategory = await Category.findOne({ name: req.body.name });
+      // Check for duplicate category name (case-insensitive)
+      const existingCategory = await Category.findOne({ 
+        name: { $regex: new RegExp(`^${req.body.name.trim()}$`, 'i') }
+      });
       if (existingCategory) {
-        return res
-          .status(400)
-          .json(ApiResponse(null, "Category name already exists", false, 400));
+        return res.status(400).json(ApiResponse(null, "Category name already exists", false, 400));
       }
 
       // Generate a new MongoDB ObjectId for the category
       const newCategoryId = new mongoose.Types.ObjectId();
 
       // Upload the image to AWS S3 and get the file URL
+      console.log("ROUTE - Uploading image to S3...");
       const fileUrl = await uploadMultipart(req.file, "categories", newCategoryId);
-      console.log("File uploaded to:", fileUrl); // Log S3 URL for debugging
+      console.log("ROUTE - File uploaded to:", fileUrl);
 
       // Attach the image URL to the request body for use in the controller
       req.body.imageUrl = fileUrl;
@@ -58,14 +63,10 @@ CategoryRouter.post(
       
       // The controller already sends the response, so no need to send another one
     } catch (error) {
-      console.error(error); // Log error for debugging
+      console.error("ROUTE - Category creation error:", error);
       // Ensure no response is sent if headers were already sent
       if (!res.headersSent) {
-        res
-          .status(500)
-          .json(
-            ApiResponse(null, "Category creation failed", false, 500, error.message)
-          );
+        res.status(500).json(ApiResponse(null, "Category creation failed", false, 500, error.message));
       }
     }
   }
@@ -140,13 +141,6 @@ CategoryRouter.delete(
   verifyToken,
   checkAdminRole,
   categoryController.deleteCategory
-);
-
-// Note: Duplicate route definition for /totalCountCategories (remove one)
-CategoryRouter.get(
-  "/totalCountCategories",
-  verifyToken,
-  categoryController.getTotalCategories
 );
 
 // Export the router for use in the main Express app

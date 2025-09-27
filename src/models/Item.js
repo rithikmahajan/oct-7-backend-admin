@@ -2,7 +2,7 @@ const mongoose = require("mongoose");
 
 // Enhanced Size schema (merged from both models)
 const sizeSchema = new mongoose.Schema({
-    size: { type: String, required: true },
+    size: { type: String, required: false }, // Changed to optional to fix validation error
     quantity: { type: Number, default: 0 },
     stock: { type: Number, default: 0 }, // For compatibility with paymentController
     hsnCode: { type: String, maxlength: 8 }, // 8 digits as requested
@@ -31,6 +31,15 @@ const sizeSchema = new mongoose.Schema({
     metaTitle: { type: String }, // meta title
     metaDescription: { type: String }, // meta description
     slugUrl: { type: String }, // slug URL
+    
+    // Filters at size level - multiple filters can be assigned to each size
+    filters: [
+      {
+        key: { type: String, required: true, index: true }, // e.g., "color", "material", "style"
+        value: { type: String, required: true, index: true }, // e.g., "Red", "Cotton", "Casual"
+        code: { type: String }, // optional hex code for colors or unique identifier
+      },
+    ],
 }, { _id: false });
 
 // ==============================
@@ -163,7 +172,7 @@ const itemSchema = new mongoose.Schema(
     // Product status
     status: {
         type: String,
-        enum: ['draft', 'published', 'scheduled'],
+        enum: ['draft', 'live', 'published', 'scheduled', 'inactive'],
         default: 'draft'
     },
     
@@ -204,7 +213,8 @@ const itemSchema = new mongoose.Schema(
 itemSchema.index({ isActive: 1, isDeleted: 1 });
 itemSchema.index({ categoryId: 1 });
 itemSchema.index({ subCategoryId: 1 });
-itemSchema.index({ 'filters.key': 1, 'filters.value': 1 });
+itemSchema.index({ 'filters.key': 1, 'filters.value': 1 }); // Product-level filters
+itemSchema.index({ 'sizes.filters.key': 1, 'sizes.filters.value': 1 }); // Size-level filters
 
 // ==============================
 // Middleware: Auto-calculate average rating and sync stock/quantity

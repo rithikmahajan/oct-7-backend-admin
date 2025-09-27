@@ -1,0 +1,44 @@
+const express = require("express");
+const router = express.Router();
+const newItemController = require("../controllers/itemController/NewItemController");
+const recommendationController = require("../controllers/itemController/RecommendationController");
+
+// Phase 1: Create basic product
+router.post("/basic-product", (req, res) => {
+  console.log("Basic product route hit");
+  newItemController.createBasicProduct(req, res);
+});
+
+// Phase 2: Update product with draft configuration
+router.put("/:itemId/draft-configuration", (req, res) => {
+  newItemController.updateDraftConfiguration(req, res);
+});
+
+// Phase 5: Update product status (draft → schedule → live)
+router.put("/:itemId/status", (req, res) => {
+  newItemController.updateProductStatus(req, res);
+});
+
+// Get products by status (draft, live, scheduled)
+router.get("/status/:status", (req, res) => {
+  newItemController.getProductsByStatus(req, res);
+});
+
+// Standard CRUD operations
+router.get("/", newItemController.getAllItems);
+router.get("/:itemId", newItemController.getItemById);
+router.put("/:itemId", newItemController.updateItem);
+router.delete("/:itemId", newItemController.deleteItem);
+
+// Recommendation Settings Routes
+router.get("/:itemId/recommendation-settings", recommendationController.getRecommendationSettings);
+router.put("/:itemId/recommendation-settings", recommendationController.updateRecommendationSettings);
+
+// Product Management Settings Routes
+router.get("/:itemId/management-settings", recommendationController.getProductManagementSettings);
+router.put("/:itemId/management-settings", recommendationController.updateProductManagementSettings);
+
+// Bulk operations
+router.put("/bulk/management-settings", recommendationController.bulkUpdateProductSettings);
+
+module.exports = router;

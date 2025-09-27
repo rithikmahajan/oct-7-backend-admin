@@ -8,7 +8,7 @@ const cors = require("cors"); // Middleware to enable Cross-Origin Resource Shar
 // Import route handlers for different API endpoints
 const authRouter = require("./src/routes/AuthRoutes"); // Handles authentication-related routes
 const { connectToDB } = require("./src/database/db"); // Database connection function
-const itemRouter = require("./src/routes/ItemRoutes"); // Handles item-related routes
+const newItemRouter = require("./src/routes/NewItemRoutes"); // Handles new item management routes
 const SubCategoryRouter = require("./src/routes/SubCategoryRoutes"); // Handles subcategory routes
 const CategoryRouter = require("./src/routes/CategoryRoutes"); // Handles category routes
 const wishlistRouter = require("./src/routes/WishlistRoutes"); // Handles wishlist-related routes
@@ -37,17 +37,24 @@ const analyticsRoutes = require("./src/routes/AnalyticsRoutes"); // Handles Goog
 const settingsRoutes = require("./src/routes/SettingsRoutes"); // Handles settings management routes
 const bannerRoutes = require("./src/routes/BannerRoutes"); // Handles banner management routes
 const joinUsRoutes = require("./src/routes/JoinUsRoutes"); // Handles join us post management routes
+const itemMediaRoutes = require("./src/routes/ItemMediaRoutes"); // Handles item media upload routes
 const morgan = require("morgan");
-
-// Import scheduler for auto-publishing scheduled items
-const itemScheduler = require("./src/services/itemScheduler");
 
 const app = express();
 // Initialize the Express application
 
 // Apply middleware
 app.use(morgan('dev')); // Use Morgan for HTTP request logging
-app.use(cors()); // Enable CORS for all routes to allow cross-origin requests
+
+// Configure CORS to allow requests from frontend
+const corsOptions = {
+  origin: ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:3002', 'http://127.0.0.1:3000', 'http://127.0.0.1:3001', 'http://127.0.0.1:3002'],
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+};
+
+app.use(cors(corsOptions)); // Enable CORS for all routes to allow cross-origin requests
 app.use(express.json({ limit: '10mb' })); // Parse incoming JSON requests with increased size limit
 app.use(express.urlencoded({ extended: true, limit: '10mb' })); // Parse URL-encoded data with extended option for complex objects
 
@@ -77,9 +84,9 @@ app.get('/health', (req, res) => {
 // Define API routes and mount the corresponding routers
 app.use("/api/auth", authRouter); // Authentication routes (e.g., login, signup)
 app.use("/api/user", userRoutes); // User management routes (e.g., update user info)
+app.use("/api/items", newItemRouter); // Item management routes (e.g., products)
 app.use("/api/categories", CategoryRouter); // Category management routes
 app.use("/api/subcategories", SubCategoryRouter); // Subcategory management routes
-app.use("/api/items", itemRouter); // Item management routes (e.g., products)
 app.use("/api/wishlist", wishlistRouter); // Wishlist management routes
 app.use("/api/cart", cartRoutes); // Shopping cart management routes
 app.use("/api/address", addressRoutes); // User address management routes
@@ -105,6 +112,7 @@ app.use("/api/analytics", analyticsRoutes); // Mount Google Analytics routes
 app.use("/api/settings", settingsRoutes); // Mount settings management routes
 app.use("/api/banners", bannerRoutes); // Mount banner management routes
 app.use("/api/joinus", joinUsRoutes); // Mount join us post management routes
+app.use("/api/item-media", itemMediaRoutes); // Mount item media upload routes
 
 
 // Start the server and listen on port 8080
@@ -113,7 +121,4 @@ const HOST = process.env.NODE_ENV === 'production' ? '0.0.0.0' : 'localhost';
 
 app.listen(PORT, HOST, () => {
     console.log(`Server is running on http://${HOST}:${PORT}`);
-    
-    // Start the item scheduler for auto-publishing scheduled items
-    itemScheduler.start();
 });

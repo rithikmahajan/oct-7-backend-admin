@@ -28,10 +28,19 @@ const UploadCategory = () => {
   } = useSelector(state => state.categories);
   
   // Check authentication
-  const { isAuthenticated, user } = useSelector(state => state.auth);
+  const { isAuthenticated, user, token } = useSelector(state => state.auth);
   
   // Create stable reference for admin status to prevent infinite loops
   const isAdmin = useMemo(() => user?.isAdmin === true, [user?.isAdmin]);
+  
+  // Debug authentication state
+  useEffect(() => {
+    console.log('UploadCategory - Auth state:', {
+      isAuthenticated,
+      user: user ? { id: user._id, isAdmin: user.isAdmin, name: user.name } : null,
+      hasToken: !!token
+    });
+  }, [isAuthenticated, user, token]);
 
   // Modal states
   const [modals, setModals] = useState({
@@ -62,7 +71,7 @@ const UploadCategory = () => {
     dispatch(fetchCategories())
       .then((result) => console.log('UploadCategory: Fetch result:', result))
       .catch((error) => console.error('UploadCategory: Fetch error:', error));
-  }, [dispatch]);
+  }, [dispatch]); // Keep only dispatch dependency as it's stable
 
   // Handle success/error messages
   useEffect(() => {
@@ -155,18 +164,50 @@ const UploadCategory = () => {
     
     // Debug authentication
     const token = localStorage.getItem('authToken');
-    console.log('handleSaveNewCategory: Auth token:', token);
+    console.log('handleSaveNewCategory: Auth token exists:', !!token);
+    console.log('handleSaveNewCategory: Auth token (first 10 chars):', token ? token.substring(0, 10) + '...' : 'null');
     console.log('handleSaveNewCategory: User:', user);
     console.log('handleSaveNewCategory: isAdmin:', isAdmin);
     console.log('handleSaveNewCategory: isAuthenticated:', isAuthenticated);
     
-    if (!formData.newCategoryName.trim()) {
+    // Validation checks
+    const categoryName = formData.newCategoryName.trim();
+    if (!categoryName) {
       alert('Please enter a category name');
+      return;
+    }
+
+    if (categoryName.length < 2) {
+      alert('Category name must be at least 2 characters long');
       return;
     }
     
     if (!formData.imageFile) {
       alert('Please upload an image');
+      return;
+    }
+
+    // Validate image file
+    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    if (!allowedTypes.includes(formData.imageFile.type)) {
+      alert('Please upload a valid image file (JPEG, PNG, or WebP)');
+      return;
+    }
+
+    const maxSizeInMB = 5;
+    if (formData.imageFile.size > maxSizeInMB * 1024 * 1024) {
+      alert(`Image size must be less than ${maxSizeInMB}MB`);
+      return;
+    }
+
+    // Check authentication before proceeding
+    if (!isAuthenticated) {
+      alert('You must be logged in to create categories');
+      return;
+    }
+
+    if (!isAdmin) {
+      alert('You must be an admin to create categories');
       return;
     }
 
@@ -181,15 +222,34 @@ const UploadCategory = () => {
       console.log(pair[0] + ': ', pair[1]);
     }
 
+    // Debug file details
+    console.log('handleSaveNewCategory: Image file details:', {
+      name: formData.imageFile.name,
+      size: formData.imageFile.size,
+      type: formData.imageFile.type
+    });
+
     try {
-      console.log('handleSaveNewCategory: Dispatching createCategory with:', categoryData);
-      await dispatch(createCategory(categoryData)).unwrap();
+      console.log('handleSaveNewCategory: Dispatching createCategory with FormData');
+      const result = await dispatch(createCategory(categoryData)).unwrap();
+      console.log('handleSaveNewCategory: Success result:', result);
       closeModal('add');
       resetFormData();
-      dispatch(fetchCategories()); // Refresh categories list
+      // Remove redundant fetchCategories call - let Redux slice handle state updates
     } catch (error) {
-      console.error('Failed to create category:', error);
-      alert('Failed to create category: ' + (error.message || error));
+      console.error('Failed to create category - Full error:', error);
+      console.error('Error response data:', error.response?.data);
+      console.error('Error status:', error.response?.status);
+      console.error('Error headers:', error.response?.headers);
+      
+      let errorMessage = 'Failed to create category';
+      if (error.response?.data?.message) {
+        errorMessage = error.response.data.message;
+      } else if (error.message) {
+        errorMessage = error.message;
+      }
+      
+      alert(errorMessage);
     }
   };
 
@@ -229,7 +289,7 @@ const UploadCategory = () => {
       await dispatch(updateCategory({ categoryId, categoryData })).unwrap();
       closeModal('edit');
       resetFormData();
-      dispatch(fetchCategories()); // Refresh categories list
+      // Remove redundant fetchCategories call - let Redux slice handle state updates
     } catch (error) {
       console.error('Failed to update category:', error);
     }
@@ -255,7 +315,7 @@ const UploadCategory = () => {
       closeModal('delete');
       openModal('deleteSuccess');
       resetFormData();
-      dispatch(fetchCategories()); // Refresh categories list
+      // Remove redundant fetchCategories call - let Redux slice handle state updates
     } catch (error) {
       console.error('Failed to delete category:', error);
     }
@@ -390,6 +450,42 @@ const UploadCategory = () => {
     </div>
   );
 
+  // If not authenticated, show login prompt
+  if (!isAuthenticated) {
+    return (
+      <div className="bg-white min-h-screen flex items-center justify-center">
+        <div className="text-center p-8">
+          <h2 className="text-2xl font-bold text-gray-900 mb-4">Authentication Required</h2>
+          <p className="text-gray-600 mb-6">Please log in to access the category management.</p>
+          <button 
+            onClick={() => window.location.href = '/login'}
+            className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 px-6 rounded-lg"
+          >
+            Go to Login
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // If not admin, show access denied
+  if (!isAdmin) {
+    return (
+      <div className="bg-white min-h-screen flex items-center justify-center">
+        <div className="text-center p-8">
+          <h2 className="text-2xl font-bold text-gray-900 mb-4">Access Denied</h2>
+          <p className="text-gray-600 mb-6">You need admin privileges to access category management.</p>
+          <button 
+            onClick={() => window.history.back()}
+            className="bg-gray-600 hover:bg-gray-700 text-white font-medium py-3 px-6 rounded-lg"
+          >
+            Go Back
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="bg-white min-h-screen">
       {/* Main Content Container */}
@@ -505,11 +601,19 @@ const UploadCategory = () => {
             <div className="divide-y divide-gray-200">
               {categoriesLoading ? (
                 <div className="p-8 text-center">
-                  <p className="text-gray-500">Loading categories...</p>
+                  <div className="flex items-center justify-center">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                    <p className="text-gray-500 ml-3">Loading categories...</p>
+                  </div>
                 </div>
               ) : filteredCategories.length === 0 ? (
                 <div className="p-8 text-center">
                   <p className="text-gray-500">No categories found</p>
+                  {formData.searchTerm && (
+                    <p className="text-sm text-gray-400 mt-2">
+                      Try adjusting your search term
+                    </p>
+                  )}
                 </div>
               ) : (
                 filteredCategories.map((category) => (

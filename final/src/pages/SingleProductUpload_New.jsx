@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Save, Trash2, Plus } from 'lucide-react';
-import { itemAPI } from '../api/endpoints';
+import { itemAPI, filterAPI } from '../api/endpoints';
 
 const ItemManagementSingleProductUpload = () => {
   const navigate = useNavigate();
@@ -47,6 +47,8 @@ const ItemManagementSingleProductUpload = () => {
         metaTitle: '',
         metaDescription: '',
         slugUrl: '',
+        // Filters for this size variant
+        filters: [], // Array of { key, value, code } objects
       },
       {
         id: 2,
@@ -74,11 +76,18 @@ const ItemManagementSingleProductUpload = () => {
         metaTitle: '',
         metaDescription: '',
         slugUrl: '',
+        // Filters for this size variant
+        filters: [], // Array of { key, value, code } objects
       }
     ]
   });
 
   const [stockSizeOption, setStockSizeOption] = useState('noSize');
+  
+  // State for available filters
+  const [availableFilters, setAvailableFilters] = useState([]);
+  const [loadingFilters, setLoadingFilters] = useState(false);
+  const [sizeFilterSelections, setSizeFilterSelections] = useState({}); // Track filter key selections per size
 
   // Load product data if in edit mode - STABLE useEffect
   useEffect(() => {
@@ -87,7 +96,26 @@ const ItemManagementSingleProductUpload = () => {
     }
   }, []); // Empty dependency array - only run once
 
+  // Load available filters on component mount
+  useEffect(() => {
+    loadAvailableFilters();
+  }, []);
+
   // API Functions - STABLE callbacks
+  const loadAvailableFilters = useCallback(async () => {
+    try {
+      setLoadingFilters(true);
+      const response = await filterAPI.getAllFilters();
+      const filters = response.data?.success ? response.data.data : response.data;
+      setAvailableFilters(filters || []);
+    } catch (err) {
+      console.error('Failed to load filters:', err);
+      setError('Failed to load available filters');
+    } finally {
+      setLoadingFilters(false);
+    }
+  }, []);
+
   const loadProductData = useCallback(async () => {
     if (!id) return;
     
@@ -244,7 +272,7 @@ const ItemManagementSingleProductUpload = () => {
       // Auto-hide success message after 3 seconds
       setTimeout(() => {
         setSuccess(null);
-        navigate('/item-management');
+        navigate('/item-management-new');
       }, 3000);
 
     } catch (error) {
@@ -285,7 +313,7 @@ const ItemManagementSingleProductUpload = () => {
       setSuccess('Product deleted successfully!');
       
       setTimeout(() => {
-        navigate('/item-management');
+        navigate('/item-management-new');
       }, 2000);
     } catch (error) {
       console.error('Error deleting product:', error);
@@ -338,7 +366,66 @@ const ItemManagementSingleProductUpload = () => {
         metaTitle: '',
         metaDescription: '',
         slugUrl: '',
+        filters: [], // Empty filters array for new size
       }]
+    }));
+  }, []);
+
+  // Filter handling functions for sizes
+  const addFilterToSize = useCallback((sizeIndex, filterKey, filterValue, filterCode = '') => {
+    setFormData(prev => ({
+      ...prev,
+      sizes: prev.sizes.map((size, index) => 
+        index === sizeIndex 
+          ? { 
+              ...size, 
+              filters: [...(size.filters || []), { key: filterKey, value: filterValue, code: filterCode }] 
+            }
+          : size
+      )
+    }));
+  }, []);
+
+  const removeFilterFromSize = useCallback((sizeIndex, filterIndex) => {
+    setFormData(prev => ({
+      ...prev,
+      sizes: prev.sizes.map((size, index) => 
+        index === sizeIndex 
+          ? { 
+              ...size, 
+              filters: (size.filters || []).filter((_, idx) => idx !== filterIndex) 
+            }
+          : size
+      )
+    }));
+  }, []);
+
+  // Get filter values for a specific filter key
+  const getFilterValuesByKey = useCallback((filterKey) => {
+    const filter = availableFilters.find(f => f.key === filterKey);
+    return filter?.values || [];
+  }, [availableFilters]);
+
+  // Handle filter key selection change
+  const handleFilterKeyChange = useCallback((sizeIndex, selectedKey) => {
+    setSizeFilterSelections(prev => ({
+      ...prev,
+      [sizeIndex]: {
+        ...prev[sizeIndex],
+        selectedKey: selectedKey,
+        selectedValue: '' // Reset selected value when key changes
+      }
+    }));
+  }, []);
+
+  // Handle filter value selection change
+  const handleFilterValueChange = useCallback((sizeIndex, selectedValue) => {
+    setSizeFilterSelections(prev => ({
+      ...prev,
+      [sizeIndex]: {
+        ...prev[sizeIndex],
+        selectedValue: selectedValue
+      }
     }));
   }, []);
 
@@ -348,13 +435,13 @@ const ItemManagementSingleProductUpload = () => {
   }, [saveProduct]);
 
   return (
-    <div className="relative w-full bg-white overflow-auto" style={{ height: `${2500 + (Math.max(0, formData.sizes.length - 2) * 600)}px` }}>
+    <div className="relative w-full bg-white overflow-auto" style={{ height: `${2600 + (Math.max(0, formData.sizes.length - 2) * 700)}px` }}>
       {/* Header */}
       <div className="absolute left-[65px] top-[65px]">
         <div className="flex items-center gap-4">
           <button
             type="button"
-            onClick={() => navigate('/item-management')}
+            onClick={() => navigate('/item-management-new')}
             className="flex items-center justify-center w-[44px] h-[44px] bg-white border border-[#d0d5dd] rounded-[8px] shadow-[0px_1px_2px_0px_rgba(16,24,40,0.05)]"
           >
             <ArrowLeft className="w-5 h-5 text-[#667085]" />
@@ -515,7 +602,7 @@ const ItemManagementSingleProductUpload = () => {
           {stockSizeOption === 'addSize' && (
             <>
               {formData.sizes.map((size, sizeIndex) => {
-                const baseTop = 967 + (sizeIndex * 600);
+                const baseTop = 967 + (sizeIndex * 700);
                 
                 return (
                   <div key={size.id || sizeIndex}>
@@ -771,12 +858,113 @@ const ItemManagementSingleProductUpload = () => {
                         </div>
                       </div>
                     </div>
+
+                    {/* Filters Section */}
+                    <div className="absolute left-[53px]" style={{ top: `${baseTop + 450}px` }}>
+                      <div>
+                        <p className="font-['Montserrat'] font-medium text-[21px] text-[#111111] leading-[24px] mb-2">
+                          Filters for this size
+                        </p>
+                        
+                        {/* Display existing filters */}
+                        {size.filters && size.filters.length > 0 && (
+                          <div className="mb-4">
+                            {size.filters.map((filter, filterIndex) => (
+                              <div key={filterIndex} className="flex items-center space-x-2 mb-2 p-2 bg-gray-100 rounded">
+                                <span className="font-['Montserrat'] text-sm text-gray-700">
+                                  {filter.key}: {filter.value}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => removeFilterFromSize(sizeIndex, filterIndex)}
+                                  className="text-red-500 hover:text-red-700 font-bold text-sm"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Add new filter */}
+                        <div className="flex space-x-2 items-end">
+                          {/* Filter Key Dropdown */}
+                          <div>
+                            <p className="font-['Montserrat'] text-[14px] text-black mb-1">Filter Type</p>
+                            <select
+                              value={sizeFilterSelections[sizeIndex]?.selectedKey || ''}
+                              onChange={(e) => handleFilterKeyChange(sizeIndex, e.target.value)}
+                              className="w-[150px] h-[47px] border-2 border-black rounded-[12px] px-2"
+                            >
+                              <option value="">Select filter</option>
+                              {availableFilters.map((filter) => (
+                                <option key={filter._id} value={filter.key}>
+                                  {filter.key}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          {/* Filter Value Dropdown */}
+                          <div>
+                            <p className="font-['Montserrat'] text-[14px] text-black mb-1">Filter Value</p>
+                            <select
+                              value={sizeFilterSelections[sizeIndex]?.selectedValue || ''}
+                              onChange={(e) => handleFilterValueChange(sizeIndex, e.target.value)}
+                              className="w-[150px] h-[47px] border-2 border-black rounded-[12px] px-2"
+                              disabled={!sizeFilterSelections[sizeIndex]?.selectedKey}
+                            >
+                              <option value="">Select value</option>
+                              {sizeFilterSelections[sizeIndex]?.selectedKey && 
+                                getFilterValuesByKey(sizeFilterSelections[sizeIndex].selectedKey).map((value) => (
+                                  <option key={value.name} value={value.name}>
+                                    {value.name}
+                                  </option>
+                                ))
+                              }
+                            </select>
+                          </div>
+
+                          {/* Add Filter Button */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const selectedKey = sizeFilterSelections[sizeIndex]?.selectedKey;
+                              const selectedValue = sizeFilterSelections[sizeIndex]?.selectedValue;
+                              
+                              if (selectedKey && selectedValue) {
+                                // Find the filter to get the code if it exists
+                                const selectedFilter = availableFilters.find(f => f.key === selectedKey);
+                                const selectedValueObj = selectedFilter?.values?.find(v => v.name === selectedValue);
+                                const filterCode = selectedValueObj?.code || '';
+                                
+                                // Check if filter already exists for this size
+                                const existingFilter = size.filters?.find(f => f.key === selectedKey && f.value === selectedValue);
+                                if (!existingFilter) {
+                                  addFilterToSize(sizeIndex, selectedKey, selectedValue, filterCode);
+                                }
+                                
+                                // Reset selections
+                                setSizeFilterSelections(prev => ({
+                                  ...prev,
+                                  [sizeIndex]: { selectedKey: '', selectedValue: '' }
+                                }));
+                              }
+                            }}
+                            disabled={!sizeFilterSelections[sizeIndex]?.selectedKey || !sizeFilterSelections[sizeIndex]?.selectedValue}
+                            className="h-[47px] px-4 bg-[#007bff] text-white rounded-[8px] font-['Montserrat'] text-[14px] hover:bg-[#0056b3] disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+                          >
+                            Add Filter
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 );
               })}
 
               {/* Add New Size Button */}
-              <div className="absolute left-[69px]" style={{ top: `${1870 + (Math.max(0, formData.sizes.length - 2) * 600)}px` }}>
+              <div className="absolute left-[69px]" style={{ top: `${2070 + (Math.max(0, formData.sizes.length - 2) * 700)}px` }}>
                 <button
                   type="button"
                   onClick={addNewSize}
@@ -789,7 +977,7 @@ const ItemManagementSingleProductUpload = () => {
           )}
 
           {/* Submit Button */}
-          <div className="absolute left-[144px]" style={{ top: `${1950 + (Math.max(0, formData.sizes.length - 2) * 600)}px` }}>
+          <div className="absolute left-[144px]" style={{ top: `${2150 + (Math.max(0, formData.sizes.length - 2) * 700)}px` }}>
             <button
               type="submit"
               disabled={loading}

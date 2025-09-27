@@ -1,0 +1,284 @@
+{
+  "timestamp": "2025-09-26T17:27:13.322Z",
+  "summary": {
+    "total": 9,
+    "passed": 6,
+    "failed": 3,
+    "avgResponseTime": 7
+  },
+  "tests": [
+    {
+      "method": "GET",
+      "endpoint": "/items",
+      "description": "Get all items",
+      "requiresAuth": false,
+      "success": true,
+      "status": 200,
+      "responseTime": 12,
+      "error": null,
+      "response": {
+        "dataType": "object",
+        "dataLength": null,
+        "keys": [
+          "items",
+          "totalPages",
+          "currentPage"
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "endpoint": "/items?page=1&limit=5",
+      "description": "Get items with pagination",
+      "requiresAuth": false,
+      "success": true,
+      "status": 200,
+      "responseTime": 5,
+      "error": null,
+      "response": {
+        "dataType": "object",
+        "dataLength": null,
+        "keys": [
+          "items",
+          "totalPages",
+          "currentPage"
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "endpoint": "/items/filter",
+      "description": "Filter items",
+      "requiresAuth": false,
+      "data": {},
+      "success": true,
+      "status": 200,
+      "responseTime": 15,
+      "error": null,
+      "response": {
+        "dataType": "object",
+        "dataLength": null,
+        "keys": [
+          "success",
+          "message",
+          "statusCode",
+          "data",
+          "pagination"
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "endpoint": "/categories",
+      "description": "Get all categories",
+      "requiresAuth": false,
+      "success": true,
+      "status": 200,
+      "responseTime": 4,
+      "error": null,
+      "response": {
+        "dataType": "object",
+        "dataLength": null,
+        "keys": [
+          "success",
+          "message",
+          "data",
+          "statusCode"
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "endpoint": "/subcategories",
+      "description": "Get all subcategories",
+      "requiresAuth": false,
+      "success": true,
+      "status": 200,
+      "responseTime": 3,
+      "error": null,
+      "response": {
+        "dataType": "array",
+        "dataLength": 2,
+        "keys": [
+          "0",
+          "1"
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "endpoint": "/filters",
+      "description": "Get all filters",
+      "requiresAuth": false,
+      "success": true,
+      "status": 200,
+      "responseTime": 11,
+      "error": null,
+      "response": {
+        "dataType": "array",
+        "dataLength": 3,
+        "keys": [
+          "0",
+          "1",
+          "2"
+        ]
+      }
+    },
+    {
+      "method": "PUT",
+      "endpoint": "/items/test-item/status",
+      "description": "Update item status (no auth)",
+      "requiresAuth": false,
+      "data": {
+        "status": "draft"
+      },
+      "success": false,
+      "status": null,
+      "responseTime": 10,
+      "error": {
+        "message": "Request failed with status code 404",
+        "code": "ERR_BAD_REQUEST",
+        "status": 404,
+        "data": {
+          "success": false,
+          "message": "Product not found",
+          "data": null,
+          "statusCode": 404
+        }
+      },
+      "response": null
+    },
+    {
+      "method": "GET",
+      "endpoint": "/items/statistics",
+      "description": "Get item statistics",
+      "requiresAuth": true,
+      "success": false,
+      "status": null,
+      "responseTime": 3,
+      "error": {
+        "message": "Request failed with status code 401",
+        "code": "ERR_BAD_REQUEST",
+        "status": 401,
+        "data": {
+          "message": "Invalid Token, please login again"
+        }
+      },
+      "response": null
+    },
+    {
+      "method": "GET",
+      "endpoint": "/items/scheduled-summary",
+      "description": "Get scheduled items summary",
+      "requiresAuth": true,
+      "success": false,
+      "status": null,
+      "responseTime": 3,
+      "error": {
+        "message": "Request failed with status code 401",
+        "code": "ERR_BAD_REQUEST",
+        "status": 401,
+        "data": {
+          "message": "Invalid Token, please login again"
+        }
+      },
+      "response": null
+    }
+  ],
+  "backendAnalysis": {
+    "routes": [
+      "AddressRoutes.js",
+      "AdminOrderRoutes.js",
+      "AnalyticsRoutes.js",
+      "AuthRoutes.js",
+      "BannerRoutes.js",
+      "BulkUploadRoutes.js",
+      "CartRoutes.js",
+      "CategoryRoutes.js",
+      "DatabaseRoutes.js",
+      "FilterRoutes.js",
+      "ImageRoutes.js",
+      "InboxRoutes.js",
+      "ItemRoutes.js",
+      "JoinUsRoutes.js",
+      "NotificationRoutes.js",
+      "OrderRoutes.js",
+      "PartnerRoutes.js",
+      "PointsRoutes.js",
+      "PrivacyPolicyRoutes.js",
+      "PromoCodeRoutes.js",
+      "ReviewRoutes.js",
+      "SettingsRoutes.js",
+      "SubCategoryRoutes.js",
+      "UserProfileRoutes.js",
+      "UserRoutes.js",
+      "WebhookRoutes.js",
+      "WishlistRoutes.js",
+      "cartAbandonmentRoutes.js",
+      "firebaseAdmin.js",
+      "firebaseRoutes.js",
+      "inviteafriend.js",
+      "paymentRoutes.js"
+    ],
+    "controllers": [
+      "addressController",
+      "adminController",
+      "analyticsController",
+      "authController",
+      "bannerController",
+      "bulkUpload",
+      "cartAbandonmentController",
+      "cartController",
+      "categoryController",
+      "databaseController",
+      "filter",
+      "firebaseController",
+      "inboxController",
+      "inviteController",
+      "itemController",
+      "joinUsController",
+      "partnerController",
+      "paymentController",
+      "pointsController",
+      "privacyPolicyController",
+      "promoCodeController",
+      "reviewController",
+      "settingsController",
+      "shippingController",
+      "subCategoryController",
+      "userController",
+      "webhookController",
+      "wishlistController"
+    ],
+    "models": [
+      "Address.js",
+      "Banner.js",
+      "Cart.js",
+      "CartAbandonment.js",
+      "Category.js",
+      "Filter.js",
+      "Inbox.js",
+      "InviteFriend.js",
+      "Item.js",
+      "ItemDetails.js",
+      "JoinUs.js",
+      "Notifications.js",
+      "OTP.js",
+      "Order.js",
+      "Partner.js",
+      "Points.js",
+      "PointsSystemConfig.js",
+      "PrivacyPolicy.js",
+      "ProductBundle.js",
+      "PromoCodes.js",
+      "Settings.js",
+      "ShippingCharge.js",
+      "SubCategory.js",
+      "User.js",
+      "UserProfile.js",
+      "Wishlist.js"
+    ],
+    "middleware": [],
+    "issues": []
+  }
+}

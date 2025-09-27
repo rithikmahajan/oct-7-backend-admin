@@ -246,8 +246,6 @@ export { default as authSlice } from './store/slices/authSlice';
 export { default as cartSlice } from './store/slices/cartSlice';
 export { default as wishlistSlice } from './store/slices/wishlistSlice';
 export { default as saveForLaterSlice } from './store/slices/saveForLaterSlice';
-export { default as itemsSlice } from './store/slices/itemSlice';
-export { default as productsSlice } from './store/slices/itemSlice';
 export { default as categoriesSlice } from './store/slices/categoriesSlice';
 export { default as subCategoriesSlice } from './store/slices/subCategoriesSlice';
 export { default as ordersSlice } from './store/slices/ordersSlice';

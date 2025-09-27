@@ -90,26 +90,59 @@ export const fetchCategoryById = createAsyncThunk(
 
 export const createCategory = createAsyncThunk(
   'categories/createCategory',
-  async (categoryData, { rejectWithValue }) => {
+  async (categoryData, { rejectWithValue, getState }) => {
     try {
-      console.log('createCategory called with:', categoryData);
+      console.log('createCategory thunk - called with FormData');
+      
+      // Debug FormData contents
+      if (categoryData instanceof FormData) {
+        console.log('createCategory thunk - FormData contents:');
+        for (let pair of categoryData.entries()) {
+          console.log(`${pair[0]}:`, pair[1]);
+        }
+      }
+      
+      // Check authentication state
+      const state = getState();
+      const { isAuthenticated, user } = state.auth || {};
+      
+      if (!isAuthenticated) {
+        return rejectWithValue('Authentication required');
+      }
+      
+      if (!user?.isAdmin) {
+        return rejectWithValue('Admin privileges required');
+      }
       
       // Direct API call without using apiCall wrapper for better debugging
       const response = await categoryAPI.createCategory(categoryData);
-      console.log('createCategory response:', response);
+      console.log('createCategory thunk - response status:', response.status);
+      console.log('createCategory thunk - response data:', response.data);
       
       // Handle response data structure
       const result = response.data;
-      console.log('createCategory result:', result);
       
       if (result.success || response.status === 200 || response.status === 201) {
+        console.log('createCategory thunk - success, returning:', result.data);
         return result.data || result;
       } else {
+        console.log('createCategory thunk - API returned error:', result.message);
         return rejectWithValue(result.message || 'Failed to create category');
       }
     } catch (error) {
-      console.error('createCategory error:', error);
-      const errorMessage = error.response?.data?.message || error.message || 'Failed to create category';
+      console.error('createCategory thunk - error:', error);
+      console.error('createCategory thunk - error response:', error.response?.data);
+      
+      let errorMessage = 'Failed to create category';
+      
+      if (error.response?.data?.message) {
+        errorMessage = error.response.data.message;
+      } else if (error.response?.data?.error) {
+        errorMessage = error.response.data.error;
+      } else if (error.message) {
+        errorMessage = error.message;
+      }
+      
       return rejectWithValue(errorMessage);
     }
   }

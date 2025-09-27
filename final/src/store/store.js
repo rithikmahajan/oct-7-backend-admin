@@ -9,7 +9,7 @@ import cartSlice from './slices/cartSlice';
 import wishlistSlice from './slices/wishlistSlice';
 import saveForLaterSlice from './slices/saveForLaterSlice';
 import promoCodeSlice from './slices/promoCodeSlice';
-import itemsSlice from './slices/itemSlice';
+import newProductSlice from './slices/newProductSlice';
 import categoriesSlice from './slices/categoriesSlice';
 import subCategoriesSlice from './slices/subCategoriesSlice';
 import ordersSlice from './slices/ordersSlice';
@@ -38,7 +38,7 @@ const persistConfig = {
   key: 'yoraa-root',
   storage,
   whitelist: ['auth', 'cart', 'wishlist', 'saveForLater', 'user'], // Only persist these slices
-  blacklist: ['ui', 'items', 'products', 'search'], // Don't persist these slices
+  blacklist: ['ui', 'search'], // Don't persist these slices
 };
 
 // Cart persist configuration (separate config for cart)
@@ -62,8 +62,7 @@ const rootReducer = combineReducers({
   wishlist: wishlistSlice,
   saveForLater: saveForLaterSlice,
   promoCodes: promoCodeSlice,
-  items: itemsSlice,
-  products: itemsSlice, // Backward compatibility
+  products: newProductSlice,
   categories: categoriesSlice,
   subCategories: subCategoriesSlice,
   orders: ordersSlice,
