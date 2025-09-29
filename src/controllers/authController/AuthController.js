@@ -2,6 +2,7 @@
 const User = require("../../models/User"); // User model for database operations
 const Otp = require("../../models/OTP"); // OTP model for storing one-time passwords
 const bcrypt = require("bcryptjs"); // Library for password hashing and comparison
+const jwt = require("jsonwebtoken"); // Library for JWT token generation and verification
 const { ApiResponse } = require("../../utils/ApiResponse"); // Utility to standardize API responses
 const { generateToken } = require("../../utils/generateToken"); // Utility to generate JWT tokens
 const { generateOtp } = require("../../utils/generateOtp"); // Utility to generate OTPs (not used in current code)
@@ -264,21 +265,114 @@ exports.signupFirebase = async (req, res) => {
     }
 };
 
-// Firebase login controller
+// Firebase login controller - handles both new and existing users
 exports.loginFirebase = async (req, res) => {
     const { idToken } = req.body;
     console.log("Firebase login received with ID token:", idToken);
 
     try {
-        // Handle Firebase login and generate JWT token
-        const token = await loginFirebase(idToken);
-        console.log("JWT token generated:", token);
-        // Return success response with token
-        res.status(200).json({ token });
+        // Verify the Firebase ID token
+        const decodedToken = await admin.auth().verifyIdToken(idToken);
+        const { uid: firebaseUid, email, name, picture } = decodedToken;
+        
+        console.log("Decoded Firebase Token:", { firebaseUid, email, name, picture });
+
+        // Check if user already exists in MongoDB
+        let user = await User.findOne({ firebaseUid });
+
+        if (!user) {
+            // Create new user if doesn't exist
+            console.log("Creating new user for Firebase UID:", firebaseUid);
+            
+        user = new User({
+            firebaseUid,
+            email: email || '',
+            name: name || 'User',
+            isVerified: true, // Firebase users are already verified
+            isEmailVerified: !!email, // Set to true if email exists
+            isPhoneVerified: false,
+            isProfile: false,
+            authProvider: 'apple', // Set provider for Apple Sign In
+            lastLoginAt: new Date()
+        });            await user.save();
+            console.log("New user created successfully:", user._id);
+
+            // Create user profile
+            const newUserProfile = new UserProfile({
+                user: user._id,
+                email: user.email,
+            });
+            await newUserProfile.save();
+        } else {
+            console.log("Existing user found:", user._id);
+            // Update user information and last login time
+            let hasChanges = false;
+            
+            if (email && user.email !== email) {
+                user.email = email;
+                hasChanges = true;
+            }
+            
+            if (name && user.name !== name) {
+                user.name = name;
+                hasChanges = true;
+            }
+            
+            // Always update last login time
+            user.lastLoginAt = new Date();
+            hasChanges = true;
+            
+            if (hasChanges) {
+                await user.save();
+            }
+        }
+
+        // Generate JWT token using the user's _id and other details
+        const token = jwt.sign(
+            { 
+                _id: user._id, 
+                firebaseUid: user.firebaseUid,
+                email: user.email,
+                phNo: user.phNo
+            },
+            process.env.SECRET_KEY, // Use SECRET_KEY to match VerifyToken middleware
+            { expiresIn: '30d' }
+        );
+
+        // Prepare user object for response (remove sensitive data)
+        const userObject = {
+            id: user._id,
+            firebaseUid: user.firebaseUid,
+            email: user.email,
+            name: user.name,
+            phNo: user.phNo,
+            isVerified: user.isVerified,
+            isEmailVerified: user.isEmailVerified,
+            isPhoneVerified: user.isPhoneVerified,
+            isProfile: user.isProfile
+        };
+
+        console.log("JWT token generated successfully");
+
+        // Return success response with token and user data
+        return res.status(200).json(
+            ApiResponse(
+                {
+                    token,
+                    user: userObject,
+                    isNewUser: !user.createdAt || (Date.now() - new Date(user.createdAt).getTime()) < 60000 // Consider new if created within last minute
+                },
+                "Firebase authentication successful",
+                true,
+                200
+            )
+        );
     } catch (error) {
         // Log error and return 400 response
         console.error("Error during Firebase login:", error);
-        res.status(400).json({ message: error.message });
+        return res.status(400).json(
+            ApiResponse(null, error.message || "Firebase authentication failed", false, 400)
+        );
     }
 };
 
@@ -485,6 +579,45 @@ exports.getTotalUserCount = async (req, res) => {
     } catch (error) {
         // Log error and return 500 response
         console.error("Error fetching total user count:", error);
+        return res.status(500).json(ApiResponse(null, "Internal server error", false, 500));
+    }
+};
+
+// Refresh JWT token using current valid token
+exports.refreshToken = async (req, res) => {
+    try {
+        // The user is already authenticated via verifyToken middleware
+        // req.user contains the decoded user information
+        const userId = req.user._id;
+        
+        // Fetch fresh user data from database
+        const user = await User.findById(userId);
+        
+        if (!user) {
+            return res.status(404).json(ApiResponse(null, "User not found", false, 404));
+        }
+
+        // Convert to plain object and remove password
+        const userObject = user.toObject();
+        delete userObject.password;
+
+        // Generate new JWT token
+        const newToken = await generateToken(userObject);
+
+        console.log(`Token refreshed for user: ${user.phNo || user.email}`);
+
+        // Return success response with new token
+        return res.status(200).json(ApiResponse(
+            { 
+                token: newToken,
+                user: userObject 
+            }, 
+            "Token refreshed successfully", 
+            true, 
+            200
+        ));
+    } catch (error) {
+        console.error("Error refreshing token:", error);
         return res.status(500).json(ApiResponse(null, "Internal server error", false, 500));
     }
 };

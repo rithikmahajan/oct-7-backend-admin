@@ -46,6 +46,8 @@ const userSchema = new Schema({
   firebaseUid: {
     type: String,
     required: false, // UID from Firebase Auth if used
+    unique: true,
+    sparse: true // Allows null values but ensures uniqueness when present
   },
   fcmToken: {
     type: String,
@@ -60,7 +62,27 @@ const userSchema = new Schema({
     type: String,
     required: false, // Token for verifying email
   },
+  emailVerificationExpires: {
+    type: Date,
+    required: false, // Expiration time for email verification token
+  },
+  authProvider: {
+    type: String,
+    enum: ["email", "google", "apple", "facebook", "firebase"],
+    default: "email"
+  },
+  lastLoginAt: {
+    type: Date,
+    default: null
+  }
+}, {
+  timestamps: true // Automatically adds createdAt and updatedAt fields
 });
+
+// Add index for faster Firebase UID lookups
+userSchema.index({ firebaseUid: 1 });
+userSchema.index({ email: 1 });
+userSchema.index({ phNo: 1 });
 
 // Export the User model
 module.exports = mongoose.model("User", userSchema);

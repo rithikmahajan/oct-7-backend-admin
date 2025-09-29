@@ -15,6 +15,7 @@ const {
   resendOtp,
   generateOtp,
   getTotalUserCount,
+  refreshToken,
 } = require("../controllers/authController/AuthController"); // Authentication controller functions
 const { verify } = require("jsonwebtoken"); // JWT verification (unused in this code, consider removing)
 const { verifyToken } = require("../middleware/VerifyToken"); // Middleware to verify JWT tokens
@@ -52,9 +53,17 @@ authRouter
   // Handles Firebase-based signup (creates user with Firebase Authentication)
   .post("/signup/firebase", signupFirebase)
 
+  // POST /api/auth/register/firebase (alias for frontend compatibility)
+  // Handles Firebase-based registration (same as signup)
+  .post("/register/firebase", signupFirebase)
+
   // POST /api/auth/login/firebase
   // Handles Firebase-based login (authenticates user with Firebase)
   .post("/login/firebase", loginFirebase)
+
+  // POST /api/auth/apple-signin
+  // Handles Apple Sign In with Firebase (creates or logs in user)
+  .post("/apple-signin", loginFirebase)
 
   // POST /api/auth/sendVerificationEmail
   // Sends a verification email to the user (e.g., with a link or code)
@@ -75,6 +84,10 @@ authRouter
   // GET /api/auth/totalUsersCount
   // Retrieves the total number of users (protected by JWT verification)
   .get("/totalUsersCount", verifyToken, getTotalUserCount)
+
+  // POST /api/auth/refresh-token
+  // Refreshes JWT token using current valid token (protected by JWT verification)
+  .post("/refresh-token", verifyToken, refreshToken)
 
   // GET /api/auth/logout
   // Handles user logout (e.g., clears tokens or sessions)

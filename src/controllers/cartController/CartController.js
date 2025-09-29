@@ -4,11 +4,13 @@ const Item = require("../../models/Item"); // Model for the item being added to 
 
 // ✅ Add item to cart
 exports.create = async (req, res) => {
+  let itemId, size, sku, quantity, userId; // Declare variables at function scope for error handling
+  
   try {
-    console.log("req.body", req.body);
-    const { itemId, size, sku, quantity } = req.body; // Extract relevant data from request body
+    console.log("🛒 CART ADD REQUEST - req.body", req.body);
+    ({ itemId, size, sku, quantity } = req.body); // Extract relevant data from request body (destructure without const)
     console.log("sku", sku);
-    const userId = req.user._id; // Get current user's ID from authenticated request
+    userId = req.user._id; // Get current user's ID from authenticated request
 
     // Check if the item exists in the database
     const itemExists = await Item.findById(itemId);
@@ -16,10 +18,66 @@ exports.create = async (req, res) => {
       return res.status(404).json(ApiResponse(null, "Item not found", false, 404));
     }
 
-    // Validate that the size and sku exist in the item
-    const sizeVariant = itemExists.sizes.find(s => s.size === size && s.sku === sku);
+    // Debug: Log item sizes structure
+    console.log("Available sizes for item:", itemExists.sizes.map(s => ({ size: s.size, sku: s.sku, stock: s.stock || s.quantity })));
+    console.log("Looking for - size:", size, "sku:", sku);
+
+    // More flexible validation - check by size first, then by SKU if provided
+    let sizeVariant;
+    
+    if (sku) {
+      // If SKU is provided, validate both size and SKU
+      sizeVariant = itemExists.sizes.find(s => s.size === size && s.sku === sku);
+      if (!sizeVariant) {
+        // Try finding by SKU only
+        sizeVariant = itemExists.sizes.find(s => s.sku === sku);
+        if (!sizeVariant) {
+          // Try finding by size only
+          sizeVariant = itemExists.sizes.find(s => s.size === size);
+          if (sizeVariant) {
+            console.log("Found size variant by size only, using its SKU:", sizeVariant.sku);
+            // Update the sku to match what we found
+            sku = sizeVariant.sku;
+          }
+        }
+      }
+    } else {
+      // If no SKU provided, find by size only
+      sizeVariant = itemExists.sizes.find(s => s.size === size);
+      if (sizeVariant) {
+        // Use the SKU from the found size variant
+        sku = sizeVariant.sku;
+        console.log("No SKU provided, using SKU from size variant:", sku);
+      }
+    }
+
     if (!sizeVariant) {
-      return res.status(400).json(ApiResponse(null, "Invalid size or SKU", false, 400));
+      return res.status(400).json(ApiResponse(
+        {
+          availableSizes: itemExists.sizes.map(s => ({ size: s.size, sku: s.sku, stock: s.stock || s.quantity })),
+          requestedSize: size,
+          requestedSku: sku
+        }, 
+        "Invalid size or SKU", 
+        false, 
+        400
+      ));
+    }
+
+    // Check stock availability
+    const availableStock = sizeVariant.stock || sizeVariant.quantity || 0;
+    if (availableStock < quantity) {
+      return res.status(400).json(ApiResponse(
+        {
+          availableStock,
+          requestedQuantity: quantity,
+          size: sizeVariant.size,
+          sku: sizeVariant.sku
+        },
+        `Insufficient stock. Only ${availableStock} items available`,
+        false,
+        400
+      ));
     }
 
     // If item with same SKU already exists in cart, just update its quantity
@@ -42,8 +100,23 @@ exports.create = async (req, res) => {
 
     res.status(201).json(ApiResponse(newCartItem, "Item added to cart successfully", true, 201));
   } catch (error) {
-    console.log(error);
-    res.status(500).json(ApiResponse(null, "Error adding product to cart", false, 500));
+    console.error("❌ CART CREATION ERROR:");
+    console.error("Error type:", error.name);
+    console.error("Error message:", error.message);
+    console.error("Error stack:", error.stack);
+    console.error("Request data:", { itemId, size, sku, quantity, userId });
+    
+    // Provide more specific error messages
+    let errorMessage = "Error adding product to cart";
+    if (error.name === 'ValidationError') {
+      errorMessage = `Database validation error: ${error.message}`;
+    } else if (error.name === 'CastError') {
+      errorMessage = `Invalid data format: ${error.message}`;
+    } else if (error.code === 11000) {
+      errorMessage = "Duplicate entry error";
+    }
+    
+    res.status(500).json(ApiResponse(null, errorMessage, false, 500, error.message));
   }
 };
 

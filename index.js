@@ -48,10 +48,19 @@ app.use(morgan('dev')); // Use Morgan for HTTP request logging
 
 // Configure CORS to allow requests from frontend
 const corsOptions = {
-  origin: ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:3002', 'http://127.0.0.1:3000', 'http://127.0.0.1:3001', 'http://127.0.0.1:3002'],
+  origin: [
+    'http://localhost:3000', 'http://localhost:3001', 'http://localhost:3002',
+    'http://127.0.0.1:3000', 'http://127.0.0.1:3001', 'http://127.0.0.1:3002',
+    // Frontend Metro Bundler and React Native
+    'http://192.168.1.7:5001', 'http://localhost:5001',
+    // iOS Simulator and development
+    'http://192.168.1.7:8081', 'http://localhost:8081',
+    // Additional development origins
+    'http://192.168.1.7:3000', 'http://localhost:19006'
+  ],
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'User-Agent'],
 };
 
 app.use(cors(corsOptions)); // Enable CORS for all routes to allow cross-origin requests
@@ -61,7 +70,7 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' })); // Parse URL-enc
 // Connect to the database (e.g., MongoDB, MySQL) using the connectToDB function
 connectToDB();
 
-// Health check endpoint
+// Health check endpoints
 app.get('/', (req, res) => {
     res.json({
         status: 'success',
@@ -72,6 +81,7 @@ app.get('/', (req, res) => {
     });
 });
 
+// API Health endpoints for frontend
 app.get('/health', (req, res) => {
     res.json({
         status: 'healthy',
@@ -81,10 +91,33 @@ app.get('/health', (req, res) => {
     });
 });
 
+app.get('/api/health', (req, res) => {
+    res.json({
+        success: true,
+        status: 'healthy',
+        message: 'API is operational',
+        timestamp: new Date().toISOString(),
+        version: '1.0.0'
+    });
+});
+
+app.get('/api/status', (req, res) => {
+    res.json({
+        success: true,
+        data: {
+            server: 'running',
+            database: 'connected',
+            api: 'operational',
+            timestamp: new Date().toISOString()
+        }
+    });
+});
+
 // Define API routes and mount the corresponding routers
 app.use("/api/auth", authRouter); // Authentication routes (e.g., login, signup)
 app.use("/api/user", userRoutes); // User management routes (e.g., update user info)
 app.use("/api/items", newItemRouter); // Item management routes (e.g., products)
+app.use("/api/products", newItemRouter); // Alias for frontend compatibility
 app.use("/api/categories", CategoryRouter); // Category management routes
 app.use("/api/subcategories", SubCategoryRouter); // Subcategory management routes
 app.use("/api/wishlist", wishlistRouter); // Wishlist management routes
@@ -117,8 +150,9 @@ app.use("/api/item-media", itemMediaRoutes); // Mount item media upload routes
 
 // Start the server and listen on port 8080
 const PORT = process.env.PORT || 8080;
-const HOST = process.env.NODE_ENV === 'production' ? '0.0.0.0' : 'localhost';
+const HOST = '0.0.0.0'; // Listen on all interfaces to allow external connections
 
 app.listen(PORT, HOST, () => {
     console.log(`Server is running on http://${HOST}:${PORT}`);
+    console.log(`Access via IP: http://192.168.1.65:${PORT}`);
 });
