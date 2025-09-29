@@ -76,18 +76,18 @@ const createBasicProduct = async (req, res) => {
       barcode: size.barcode || size.barcodeNo || '',
       regularPrice: parseFloat(size.regularPrice) || parseFloat(size.price) || parseFloat(defaultPrice),
       salePrice: parseFloat(size.salePrice) || parseFloat(size.price) || parseFloat(defaultPrice),
-      // Measurements in cm
-      fitWaistCm: parseFloat(size.fitWaistCm) || 0,
-      inseamLengthCm: parseFloat(size.inseamLengthCm) || 0,
-      chestCm: parseFloat(size.chestCm) || 0,
-      frontLengthCm: parseFloat(size.frontLengthCm) || 0,
-      acrossShoulderCm: parseFloat(size.acrossShoulderCm) || 0,
-      // Measurements in inches
-      toFitWaistIn: parseFloat(size.toFitWaistIn) || 0,
-      inseamLengthIn: parseFloat(size.inseamLengthIn) || 0,
-      chestIn: parseFloat(size.chestIn) || 0,
-      frontLengthIn: parseFloat(size.frontLengthIn) || 0,
-      acrossShoulderIn: parseFloat(size.acrossShoulderIn) || 0,
+      // Measurements in cm - only set if provided and valid
+      fitWaistCm: size.fitWaistCm && parseFloat(size.fitWaistCm) ? parseFloat(size.fitWaistCm) : undefined,
+      inseamLengthCm: size.inseamLengthCm && parseFloat(size.inseamLengthCm) ? parseFloat(size.inseamLengthCm) : undefined,
+      chestCm: size.chestCm && parseFloat(size.chestCm) ? parseFloat(size.chestCm) : undefined,
+      frontLengthCm: size.frontLengthCm && parseFloat(size.frontLengthCm) ? parseFloat(size.frontLengthCm) : undefined,
+      acrossShoulderCm: size.acrossShoulderCm && parseFloat(size.acrossShoulderCm) ? parseFloat(size.acrossShoulderCm) : undefined,
+      // Measurements in inches - only set if provided and valid
+      toFitWaistIn: size.toFitWaistIn && parseFloat(size.toFitWaistIn) ? parseFloat(size.toFitWaistIn) : undefined,
+      inseamLengthIn: size.inseamLengthIn && parseFloat(size.inseamLengthIn) ? parseFloat(size.inseamLengthIn) : undefined,
+      chestIn: size.chestIn && parseFloat(size.chestIn) ? parseFloat(size.chestIn) : undefined,
+      frontLengthIn: size.frontLengthIn && parseFloat(size.frontLengthIn) ? parseFloat(size.frontLengthIn) : undefined,
+      acrossShoulderIn: size.acrossShoulderIn && parseFloat(size.acrossShoulderIn) ? parseFloat(size.acrossShoulderIn) : undefined,
       // Meta fields
       metaTitle: size.metaTitle || '',
       metaDescription: size.metaDescription || '',
@@ -480,6 +480,210 @@ const getProductsByStatus = async (req, res) => {
   }
 };
 
+// Get all items by subcategory
+const getItemsBySubCategory = async (req, res) => {
+  try {
+    const { subCategoryId } = req.params;
+
+    console.log("Fetching items for subcategory:", subCategoryId);
+
+    // Validate subCategoryId
+    if (!subCategoryId) {
+      return res.status(400).json(
+        ApiResponse(null, "SubCategory ID is required", false, 400)
+      );
+    }
+
+    // Query for items in the subcategory with optional filtering
+    const { status, limit = 50, page = 1, sort = 'createdAt' } = req.query;
+    
+    const filter = {
+      subCategoryId: subCategoryId
+    };
+
+    // Apply status filter if provided
+    if (status) {
+      filter.status = status;
+    }
+
+    const skip = (page - 1) * limit;
+    const sortOrder = sort === 'newest' ? { createdAt: -1 } : { createdAt: 1 };
+
+    const items = await Item.find(filter)
+      .sort(sortOrder)
+      .limit(parseInt(limit))
+      .skip(skip)
+      .populate('categoryId', 'name description')
+      .populate('subCategoryId', 'name description');
+
+    const totalItems = await Item.countDocuments(filter);
+
+    return res.status(200).json(
+      ApiResponse(
+        {
+          items,
+          pagination: {
+            currentPage: parseInt(page),
+            totalPages: Math.ceil(totalItems / limit),
+            totalItems,
+            itemsPerPage: parseInt(limit)
+          }
+        },
+        "Items fetched successfully",
+        true,
+        200
+      )
+    );
+  } catch (error) {
+    console.error("Error fetching items by subcategory:", error);
+    return res.status(500).json(
+      ApiResponse(null, "Internal server error", false, 500)
+    );
+  }
+};
+
+// Get latest items by subcategory
+const getLatestItemsBySubCategory = async (req, res) => {
+  try {
+    const { subCategoryId } = req.params;
+    const { 
+      page = 1, 
+      limit = 10,
+      status = 'live' // Default to live items only
+    } = req.query;
+
+    // Validate subCategoryId
+    if (!subCategoryId) {
+      return res.status(400).json(
+        ApiResponse(null, "SubCategory ID is required", false, 400)
+      );
+    }
+
+    // Build filter object
+    const filter = { 
+      subCategoryId: subCategoryId,
+      status: status // Filter by status (default: live)
+    };
+
+    // Calculate pagination
+    const skip = (parseInt(page) - 1) * parseInt(limit);
+
+    // Get latest items sorted by createdAt in descending order
+    const items = await Item.find(filter)
+      .sort({ createdAt: -1 }) // Latest first
+      .skip(skip)
+      .limit(parseInt(limit))
+      .populate('categoryId', 'name description')
+      .populate('subCategoryId', 'name description');
+
+    // Get total count for pagination
+    const total = await Item.countDocuments(filter);
+
+    res.status(200).json(
+      ApiResponse(
+        {
+          items,
+          pagination: {
+            currentPage: parseInt(page),
+            totalPages: Math.ceil(total / parseInt(limit)),
+            totalItems: total,
+            hasNextPage: skip + parseInt(limit) < total,
+            hasPrevPage: parseInt(page) > 1
+          },
+          subCategoryId,
+          status
+        },
+        `Latest items retrieved successfully for subcategory`,
+        true,
+        200
+      )
+    );
+  } catch (error) {
+    console.error("Error getting latest items by subcategory:", error);
+    res.status(500).json(
+      ApiResponse(null, "Failed to retrieve latest items", false, 500, error.message)
+    );
+  }
+};
+
+// Update category and subcategory assignment for an item
+const updateItemCategoryAssignment = async (req, res) => {
+  try {
+    const { itemId } = req.params;
+    const { categoryId, subCategoryId } = req.body;
+
+    // Validate itemId
+    if (!itemId) {
+      return res.status(400).json(
+        ApiResponse(null, "Item ID is required", false, 400)
+      );
+    }
+
+    // Validate that at least one field is provided
+    if (!categoryId && !subCategoryId) {
+      return res.status(400).json(
+        ApiResponse(null, "At least one of categoryId or subCategoryId is required", false, 400)
+      );
+    }
+
+    // Build update object
+    const updateData = { updatedAt: new Date() };
+    if (categoryId) updateData.categoryId = categoryId;
+    if (subCategoryId) updateData.subCategoryId = subCategoryId;
+
+    // Validate category exists if provided
+    if (categoryId) {
+      const Category = require('../../models/Category');
+      const categoryExists = await Category.findById(categoryId);
+      if (!categoryExists) {
+        return res.status(404).json(
+          ApiResponse(null, "Category not found", false, 404)
+        );
+      }
+    }
+
+    // Validate subcategory exists if provided
+    if (subCategoryId) {
+      const SubCategory = require('../../models/SubCategory');
+      const subCategoryExists = await SubCategory.findById(subCategoryId);
+      if (!subCategoryExists) {
+        return res.status(404).json(
+          ApiResponse(null, "Subcategory not found", false, 404)
+        );
+      }
+    }
+
+    // Update the item
+    const updatedItem = await Item.findOneAndUpdate(
+      { $or: [{ itemId }, { _id: itemId }] },
+      { $set: updateData },
+      { new: true, runValidators: true }
+    )
+      .populate('categoryId', 'name description')
+      .populate('subCategoryId', 'name description');
+
+    if (!updatedItem) {
+      return res.status(404).json(
+        ApiResponse(null, "Item not found", false, 404)
+      );
+    }
+
+    res.status(200).json(
+      ApiResponse(
+        updatedItem,
+        "Item category assignment updated successfully",
+        true,
+        200
+      )
+    );
+  } catch (error) {
+    console.error("Error updating item category assignment:", error);
+    res.status(500).json(
+      ApiResponse(null, "Failed to update item category assignment", false, 500, error.message)
+    );
+  }
+};
+
 module.exports = {
   createBasicProduct,
   updateDraftConfiguration,
@@ -488,5 +692,8 @@ module.exports = {
   getAllItems,
   getItemById,
   updateItem,
-  deleteItem
+  deleteItem,
+  getItemsBySubCategory,
+  getLatestItemsBySubCategory,
+  updateItemCategoryAssignment
 };

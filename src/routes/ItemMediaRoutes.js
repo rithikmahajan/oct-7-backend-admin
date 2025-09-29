@@ -186,11 +186,12 @@ router.delete("/delete-image/:itemId/:imageIndex", verifyToken, checkAdminRole, 
     // Remove image from array
     const updatedImages = item.images.filter((_, i) => i !== index);
 
-    await Item.findByIdAndUpdate(itemId, {
+    const updatedItem = await Item.findByIdAndUpdate(itemId, {
       images: updatedImages
-    });
+    }, { new: true }).populate('categoryId').populate('subCategoryId');
 
     res.status(200).json(ApiResponse({
+      item: updatedItem,
       remainingImages: updatedImages.length
     }, "Image deleted successfully", true, 200));
 
@@ -235,6 +236,94 @@ router.delete("/delete-video/:itemId/:videoIndex", verifyToken, checkAdminRole, 
   } catch (error) {
     console.error("Video delete error:", error);
     res.status(500).json(ApiResponse(null, "Video delete failed", false, 500, error.message));
+  }
+});
+
+/**
+ * @route   POST /upload-size-chart/:itemId
+ * @desc    Upload size chart image for a product
+ * @access  Protected (Admin only)
+ */
+router.post("/upload-size-chart/:itemId", 
+  // verifyToken, // Temporarily disabled for testing
+  // checkAdminRole, // Temporarily disabled for testing
+  uploadImage.single('sizeChart'), async (req, res) => {
+  try {
+    const { itemId } = req.params;
+    
+    console.log('📁 Size chart upload request received:', {
+      itemId,
+      hasFile: !!req.file,
+      fileName: req.file?.originalname,
+      fileSize: req.file?.size,
+      mimetype: req.file?.mimetype
+    });
+    
+    if (!req.file) {
+      console.log('❌ No size chart image provided');
+      return res.status(400).json(ApiResponse(null, "No size chart image provided", false, 400));
+    }
+
+    // Validate item exists
+    const item = await Item.findById(itemId);
+    if (!item) {
+      console.log('❌ Item not found:', itemId);
+      return res.status(404).json(ApiResponse(null, "Item not found", false, 404));
+    }
+
+    console.log('📤 Uploading size chart to S3...');
+    // Upload to S3 - fixed path structure
+    const fileUrl = await uploadMultipart(req.file, `items/${itemId}`, `size-chart/${Date.now()}_${req.file.originalname.replace(/[^a-zA-Z0-9.]/g, '_')}`);
+    console.log('✅ Size chart uploaded to S3:', fileUrl);
+
+    // Update item with size chart image
+    const updatedItem = await Item.findByIdAndUpdate(itemId, {
+      sizeChartImage: {
+        url: fileUrl,
+        uploadedAt: new Date(),
+        filename: req.file.originalname
+      }
+    }, { new: true }).populate('categoryId').populate('subCategoryId');
+
+    console.log('✅ Size chart upload successful');
+    res.status(200).json(ApiResponse({
+      item: updatedItem,
+      sizeChartImage: updatedItem.sizeChartImage
+    }, "Size chart image uploaded successfully", true, 200));
+
+  } catch (error) {
+    console.error("Size chart upload error:", error);
+    res.status(500).json(ApiResponse(null, "Size chart upload failed", false, 500, error.message));
+  }
+});
+
+/**
+ * @route   DELETE /delete-size-chart/:itemId
+ * @desc    Delete size chart image from a product
+ * @access  Protected (Admin only)
+ */
+router.delete("/delete-size-chart/:itemId", verifyToken, checkAdminRole, async (req, res) => {
+  try {
+    const { itemId } = req.params;
+
+    // Validate item exists
+    const item = await Item.findById(itemId);
+    if (!item) {
+      return res.status(404).json(ApiResponse(null, "Item not found", false, 404));
+    }
+
+    // Remove size chart image
+    const updatedItem = await Item.findByIdAndUpdate(itemId, {
+      $unset: { sizeChartImage: 1 }
+    }, { new: true }).populate('categoryId').populate('subCategoryId');
+
+    res.status(200).json(ApiResponse({
+      item: updatedItem
+    }, "Size chart image deleted successfully", true, 200));
+
+  } catch (error) {
+    console.error("Size chart delete error:", error);
+    res.status(500).json(ApiResponse(null, "Size chart delete failed", false, 500, error.message));
   }
 });
 

@@ -24,7 +24,9 @@ import {
   Target,
   Users,
   Star,
-  TrendingUp
+  TrendingUp,
+  Tags,
+  X
 } from 'lucide-react';
 
 // Import Redux actions
@@ -38,8 +40,11 @@ import {
   uploadProductVideos,
   deleteProductImage,
   deleteProductVideo,
+  uploadSizeChartImage,
+  deleteSizeChartImage,
   updateRecommendationSettings,
   bulkUpdateProductSettings,
+  updateItemCategoryAssignment,
   clearError,
   clearSuccess,
   setFilters,
@@ -50,6 +55,9 @@ import {
   selectProductsPagination,
   selectProductsFilters
 } from '../store/slices/newProductSlice';
+
+// Import category and subcategory data
+import { categoryAPI, subCategoryAPI } from '../api/endpoints';
 
 const ItemManagement = () => {
   const navigate = useNavigate();
@@ -63,6 +71,14 @@ const ItemManagement = () => {
   const pagination = useSelector(selectProductsPagination);
   const filters = useSelector(selectProductsFilters);
 
+  // Debug: Log products when they change
+  useEffect(() => {
+    if (products.length > 0) {
+      console.log('Products received:', products);
+      console.log('First product images:', products[0]?.images);
+    }
+  }, [products]);
+
   // Local state
   const [activeTab, setActiveTab] = useState('draft');
   const [searchTerm, setSearchTerm] = useState('');
@@ -74,6 +90,14 @@ const ItemManagement = () => {
   // New modal states
   const [showRecommendationModal, setShowRecommendationModal] = useState(false);
   const [showProductManagementModal, setShowProductManagementModal] = useState(false);
+  const [showCategoryAssignmentModal, setShowCategoryAssignmentModal] = useState(false);
+  const [showSizeChartModal, setShowSizeChartModal] = useState(false);
+  
+  // Category assignment states
+  const [categories, setCategories] = useState([]);
+  const [subCategories, setSubCategories] = useState([]);
+  const [selectedCategoryId, setSelectedCategoryId] = useState('');
+  const [selectedSubCategoryId, setSelectedSubCategoryId] = useState('');
 
   // Ensure products is always an array
   const safeProducts = Array.isArray(products) ? products : [];
@@ -171,6 +195,105 @@ const ItemManagement = () => {
   const handleAddVideos = (product) => {
     setSelectedProduct(product);
     setShowVideoModal(true);
+  };
+
+  // Handle size chart management
+  const handleSizeChart = (product) => {
+    setSelectedProduct(product);
+    setShowSizeChartModal(true);
+  };
+
+  // Handle category assignment
+  const handleCategoryAssignment = async (product) => {
+    setSelectedProduct(product);
+    
+    // Pre-fill current category and subcategory if they exist
+    if (product.categoryId) {
+      setSelectedCategoryId(product.categoryId._id || product.categoryId);
+    }
+    if (product.subCategoryId) {
+      setSelectedSubCategoryId(product.subCategoryId._id || product.subCategoryId);
+    }
+    
+    // Load categories if not already loaded
+    if (categories.length === 0) {
+      await loadCategories();
+    }
+    
+    // Load subcategories for the current category if one is selected
+    if (product.categoryId) {
+      await loadSubCategories(product.categoryId._id || product.categoryId);
+    }
+    
+    setShowCategoryAssignmentModal(true);
+  };
+
+  // Load categories from API
+  const loadCategories = async () => {
+    try {
+      const response = await categoryAPI.getAllCategories();
+      setCategories(response.data.data || []);
+    } catch (error) {
+      console.error('Failed to load categories:', error);
+    }
+  };
+
+  // Load subcategories for a specific category
+  const loadSubCategories = async (categoryId) => {
+    try {
+      if (categoryId) {
+        const response = await subCategoryAPI.getSubCategoriesByCategory(categoryId);
+        setSubCategories(response.data.data || []);
+      } else {
+        setSubCategories([]);
+      }
+    } catch (error) {
+      console.error('Failed to load subcategories:', error);
+      setSubCategories([]);
+    }
+  };
+
+  // Handle category change
+  const handleCategoryChange = async (categoryId) => {
+    setSelectedCategoryId(categoryId);
+    setSelectedSubCategoryId(''); // Reset subcategory when category changes
+    await loadSubCategories(categoryId);
+  };
+
+  // Save category assignment
+  const saveCategoryAssignment = async () => {
+    if (!selectedProduct) return;
+
+    try {
+      const productId = selectedProduct._id || selectedProduct.itemId || selectedProduct.id;
+      
+      await dispatch(updateItemCategoryAssignment({
+        itemId: productId,
+        categoryId: selectedCategoryId || null,
+        subCategoryId: selectedSubCategoryId || null
+      })).unwrap();
+
+      // Close modal and reset states
+      setShowCategoryAssignmentModal(false);
+      setSelectedProduct(null);
+      setSelectedCategoryId('');
+      setSelectedSubCategoryId('');
+      setSubCategories([]);
+
+      // Refresh products
+      if (activeTab === 'all') {
+        dispatch(fetchProducts({ page: 1, limit: 10, search: searchTerm }));
+      } else {
+        dispatch(fetchProductsByStatus({ 
+          status: activeTab, 
+          params: { page: 1, limit: 10, search: searchTerm } 
+        }));
+      }
+
+    } catch (error) {
+      console.error('Failed to update category assignment:', error);
+      alert('Failed to update category assignment: ' + (error.message || error));
+    }
   };
 
   // Handle checkbox selection for bulk operations
@@ -492,6 +615,13 @@ const ItemManagement = () => {
                                 className="h-10 w-10 rounded-full object-cover"
                                 src={item.images[0].url || item.images[0]}
                                 alt={item.productName}
+                                onError={(e) => {
+                                  console.log('Image failed to load:', item.images[0]);
+                                  e.target.style.display = 'none';
+                                }}
+                                onLoad={() => {
+                                  console.log('Image loaded successfully:', item.images[0]);
+                                }}
                               />
                             ) : (
                               <div className="h-10 w-10 rounded-full bg-gray-200 flex items-center justify-center">
@@ -694,6 +824,20 @@ const ItemManagement = () => {
                           >
                             <Edit className="w-4 h-4" />
                           </button>
+                          <button
+                            onClick={() => handleCategoryAssignment(item)}
+                            className="text-purple-600 hover:text-purple-900"
+                            title="Assign Category & Subcategory"
+                          >
+                            <Tags className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleSizeChart(item)}
+                            className="text-orange-600 hover:text-orange-900"
+                            title="Manage Size Chart"
+                          >
+                            <Settings className="w-4 h-4" />
+                          </button>
                           {item.status === 'live' && (
                             <button
                               onClick={() => {
@@ -890,6 +1034,302 @@ const ItemManagement = () => {
           }}
         />
       )}
+
+      {/* Category Assignment Modal */}
+      {showCategoryAssignmentModal && selectedProduct && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4">
+            <div className="flex justify-between items-center mb-4">
+              <h3 className="text-lg font-semibold text-gray-800">
+                Assign Category & Subcategory
+              </h3>
+              <button
+                onClick={() => {
+                  setShowCategoryAssignmentModal(false);
+                  setSelectedProduct(null);
+                  setSelectedCategoryId('');
+                  setSelectedSubCategoryId('');
+                }}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div className="text-sm text-gray-600 mb-4">
+                Product: <span className="font-medium">{selectedProduct.name}</span>
+              </div>
+
+              {/* Category Selection */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Category
+                </label>
+                <select
+                  value={selectedCategoryId}
+                  onChange={(e) => {
+                    setSelectedCategoryId(e.target.value);
+                    setSelectedSubCategoryId('');
+                    if (e.target.value) {
+                      loadSubCategories(e.target.value);
+                    } else {
+                      setSubCategories([]);
+                    }
+                  }}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                >
+                  <option value="">Select a category</option>
+                  {categories.map(category => (
+                    <option key={category._id} value={category._id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Subcategory Selection */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Subcategory
+                </label>
+                <select
+                  value={selectedSubCategoryId}
+                  onChange={(e) => setSelectedSubCategoryId(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  disabled={!selectedCategoryId}
+                >
+                  <option value="">Select a subcategory</option>
+                  {subCategories.map(subCategory => (
+                    <option key={subCategory._id} value={subCategory._id}>
+                      {subCategory.name}
+                    </option>
+                  ))}
+                </select>
+                {!selectedCategoryId && (
+                  <p className="text-xs text-gray-500 mt-1">
+                    Please select a category first
+                  </p>
+                )}
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex justify-end space-x-3 pt-4">
+                <button
+                  onClick={() => {
+                    setShowCategoryAssignmentModal(false);
+                    setSelectedProduct(null);
+                    setSelectedCategoryId('');
+                    setSelectedSubCategoryId('');
+                  }}
+                  className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 border border-gray-300 rounded-md hover:bg-gray-200 focus:outline-none focus:ring-2 focus:ring-gray-500"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => saveCategoryAssignment()}
+                  disabled={!selectedCategoryId}
+                  className="px-4 py-2 text-sm font-medium text-white bg-blue-600 border border-transparent rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-300 disabled:cursor-not-allowed"
+                >
+                  Save Assignment
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Size Chart Management Modal */}
+      {showSizeChartModal && selectedProduct && (
+        <SizeChartModal
+          product={selectedProduct}
+          onClose={() => {
+            setShowSizeChartModal(false);
+            setSelectedProduct(null);
+          }}
+          onUpdate={() => {
+            // Refresh products list
+            if (activeTab === 'all') {
+              dispatch(fetchProducts({ page: 1, limit: 10, search: searchTerm }));
+            } else {
+              dispatch(fetchProductsByStatus({ 
+                status: activeTab, 
+                params: { page: 1, limit: 10, search: searchTerm } 
+              }));
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+// Size Chart Modal Component
+const SizeChartModal = ({ product, onClose, onUpdate }) => {
+  const dispatch = useDispatch();
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleFileSelect = (event) => {
+    const file = event.target.files[0];
+    if (file && file.type.startsWith('image/')) {
+      setSelectedFile(file);
+      setPreview(URL.createObjectURL(file));
+    } else {
+      alert('Please select a valid image file');
+    }
+  };
+
+  const handleUpload = async () => {
+    if (!selectedFile) {
+      alert('Please select a size chart image');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await dispatch(uploadSizeChartImage({
+        productId: product._id,
+        imageFile: selectedFile
+      })).unwrap();
+      
+      onUpdate();
+      setSelectedFile(null);
+      setPreview(null);
+      console.log('✅ Size chart uploaded successfully');
+    } catch (error) {
+      console.error('Failed to upload size chart:', error);
+      alert('Failed to upload size chart: ' + (error.message || 'Unknown error'));
+    }
+    setLoading(false);
+  };
+
+  const handleDelete = async () => {
+    if (!confirm('Are you sure you want to delete the size chart image?')) {
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await dispatch(deleteSizeChartImage({
+        productId: product._id
+      })).unwrap();
+      
+      onUpdate();
+      console.log('✅ Size chart deleted successfully');
+    } catch (error) {
+      console.error('Failed to delete size chart:', error);
+      alert('Failed to delete size chart: ' + (error.message || 'Unknown error'));
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+      <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4 max-h-[90vh] overflow-y-auto">
+        <div className="flex justify-between items-center mb-4">
+          <h3 className="text-lg font-semibold text-gray-800">
+            Size Chart Management
+          </h3>
+          <button
+            onClick={onClose}
+            className="text-gray-400 hover:text-gray-600"
+          >
+            <X className="w-6 h-6" />
+          </button>
+        </div>
+
+        <div className="space-y-4">
+          <div className="text-sm text-gray-600 mb-4">
+            Product: <span className="font-medium">{product.productName}</span>
+          </div>
+
+          {/* Current Size Chart */}
+          {product.sizeChartImage && (
+            <div className="mb-4">
+              <h4 className="font-medium text-gray-700 mb-2">Current Size Chart</h4>
+              <div className="relative">
+                <img
+                  src={product.sizeChartImage.url}
+                  alt="Size Chart"
+                  className="w-full h-48 object-contain rounded border"
+                />
+                <button
+                  onClick={handleDelete}
+                  className="absolute top-2 right-2 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center hover:bg-red-600"
+                  disabled={loading}
+                  title="Delete size chart"
+                >
+                  {loading ? '...' : '×'}
+                </button>
+              </div>
+              <p className="text-xs text-gray-500 mt-1">
+                Uploaded: {new Date(product.sizeChartImage.uploadedAt).toLocaleDateString()}
+              </p>
+            </div>
+          )}
+
+          {/* Upload New Size Chart */}
+          <div>
+            <h4 className="font-medium text-gray-700 mb-2">
+              {product.sizeChartImage ? 'Update Size Chart' : 'Upload Size Chart'}
+            </h4>
+            
+            <div className="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center">
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleFileSelect}
+                className="hidden"
+                id="sizeChartInput"
+              />
+              <label htmlFor="sizeChartInput" className="cursor-pointer">
+                <div className="space-y-2">
+                  <Upload className="w-8 h-8 text-gray-400 mx-auto" />
+                  <p className="text-sm text-gray-600">
+                    Click to select size chart image
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    PNG, JPG up to 5MB
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            {/* Preview */}
+            {preview && (
+              <div className="mt-4">
+                <h5 className="font-medium text-gray-700 mb-2">Preview</h5>
+                <img
+                  src={preview}
+                  alt="Size Chart Preview"
+                  className="w-full h-48 object-contain rounded border"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex justify-end space-x-3 pt-4">
+            <button
+              onClick={onClose}
+              className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 border border-gray-300 rounded-md hover:bg-gray-200 focus:outline-none focus:ring-2 focus:ring-gray-500"
+            >
+              Close
+            </button>
+            {selectedFile && (
+              <button
+                onClick={handleUpload}
+                disabled={loading}
+                className="px-4 py-2 text-sm font-medium text-white bg-blue-600 border border-transparent rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-300 disabled:cursor-not-allowed"
+              >
+                {loading ? 'Uploading...' : 'Upload Size Chart'}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 };
@@ -961,15 +1401,21 @@ const ImageUploadModal = ({ product, onClose, onUpdate }) => {
   };
 
   const removeExistingImage = async (index) => {
+    if (!confirm('Are you sure you want to delete this image?')) {
+      return;
+    }
+    
     setLoading(true);
     try {
       await dispatch(deleteProductImage({ 
-        itemId: product._id, 
+        productId: product._id, 
         imageIndex: index 
       })).unwrap();
       onUpdate();
+      console.log('✅ Image deleted successfully');
     } catch (error) {
       console.error('Failed to delete image:', error);
+      alert('Failed to delete image: ' + (error.message || 'Unknown error'));
     }
     setLoading(false);
   };
@@ -1057,10 +1503,11 @@ const ImageUploadModal = ({ product, onClose, onUpdate }) => {
                     />
                     <button
                       onClick={() => removeExistingImage(index)}
-                      className="absolute top-1 right-1 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                      className="absolute top-1 right-1 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-600"
                       disabled={loading}
+                      title="Delete image"
                     >
-                      ×
+                      {loading ? '...' : '×'}
                     </button>
                   </div>
                 ))}

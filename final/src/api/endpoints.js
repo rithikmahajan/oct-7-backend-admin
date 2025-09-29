@@ -141,6 +141,10 @@ export const itemAPI = {
   fetchProductsByStatus: (status, params = {}) => API.get(`/items/status/${status}`, { params }),
   updateDraftConfiguration: (configData) => API.put('/items/draft-configuration', configData),
   deleteProduct: (productId) => API.delete(`/items/${productId}`),
+  
+  // Category assignment
+  updateItemCategoryAssignment: (itemId, assignmentData) => API.put(`/items/${itemId}/category-assignment`, assignmentData),
+  
   uploadProductImages: (productId, images) => {
     const formData = new FormData();
     images.forEach(image => formData.append('images', image));
@@ -157,8 +161,19 @@ export const itemAPI = {
       timeout: 120000 // 2 minute timeout for video uploads
     });
   },
-  deleteProductImage: (productId, imageId) => API.delete(`/item-media/delete-image/${productId}/${imageId}`),
+  deleteProductImage: (productId, imageIndex) => API.delete(`/item-media/delete-image/${productId}/${imageIndex}`),
   deleteProductVideo: (productId, videoId) => API.delete(`/item-media/delete-video/${productId}/${videoId}`),
+  
+  // Size chart image endpoints
+  uploadSizeChartImage: (productId, formData) => {
+    return API.post(`/item-media/upload-size-chart/${productId}`, formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+      timeout: 30000,
+    });
+  },
+  deleteSizeChartImage: (productId) => API.delete(`/item-media/delete-size-chart/${productId}`),
 };
 
 // Category API endpoints

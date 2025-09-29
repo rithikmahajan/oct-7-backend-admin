@@ -70,6 +70,18 @@ export const deleteProduct = createAsyncThunk(
   }
 );
 
+export const updateItemCategoryAssignment = createAsyncThunk(
+  'newProduct/updateItemCategoryAssignment',
+  async ({ itemId, categoryId, subCategoryId }, { rejectWithValue }) => {
+    try {
+      const response = await itemAPI.updateItemCategoryAssignment(itemId, { categoryId, subCategoryId });
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to update category assignment');
+    }
+  }
+);
+
 export const uploadProductImages = createAsyncThunk(
   'newProduct/uploadProductImages',
   async ({ productId, images }, { rejectWithValue }) => {
@@ -96,9 +108,9 @@ export const uploadProductVideos = createAsyncThunk(
 
 export const deleteProductImage = createAsyncThunk(
   'newProduct/deleteProductImage',
-  async ({ productId, imageId }, { rejectWithValue }) => {
+  async ({ productId, imageIndex }, { rejectWithValue }) => {
     try {
-      const response = await itemAPI.deleteProductImage(productId, imageId);
+      const response = await itemAPI.deleteProductImage(productId, imageIndex);
       return response.data;
     } catch (error) {
       return rejectWithValue(error.response?.data?.message || 'Failed to delete image');
@@ -114,6 +126,40 @@ export const deleteProductVideo = createAsyncThunk(
       return response.data;
     } catch (error) {
       return rejectWithValue(error.response?.data?.message || 'Failed to delete video');
+    }
+  }
+);
+
+export const uploadSizeChartImage = createAsyncThunk(
+  'newProduct/uploadSizeChartImage',
+  async ({ productId, imageFile }, { rejectWithValue }) => {
+    try {
+      console.log('🔄 Size chart upload starting:', { productId, fileName: imageFile?.name, fileSize: imageFile?.size });
+      
+      const formData = new FormData();
+      formData.append('sizeChart', imageFile);
+      
+      console.log('🔑 Auth token from localStorage:', localStorage.getItem('authToken'));
+      
+      const response = await itemAPI.uploadSizeChartImage(productId, formData);
+      console.log('✅ Size chart upload response:', response.data);
+      return response.data;
+    } catch (error) {
+      console.error('❌ Size chart upload error:', error);
+      console.error('❌ Error response:', error.response?.data);
+      return rejectWithValue(error.response?.data?.message || 'Failed to upload size chart image');
+    }
+  }
+);
+
+export const deleteSizeChartImage = createAsyncThunk(
+  'newProduct/deleteSizeChartImage',
+  async ({ productId }, { rejectWithValue }) => {
+    try {
+      const response = await itemAPI.deleteSizeChartImage(productId);
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to delete size chart image');
     }
   }
 );
@@ -244,6 +290,25 @@ const newProductSlice = createSlice({
         state.error = action.payload;
       })
 
+    // Update Item Category Assignment
+      .addCase(updateItemCategoryAssignment.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(updateItemCategoryAssignment.fulfilled, (state, action) => {
+        state.loading = false;
+        state.success = action.payload.message || 'Category assignment updated successfully';
+        // Update the product in the products array
+        const productIndex = state.products.findIndex(p => p._id === action.payload.data._id);
+        if (productIndex !== -1) {
+          state.products[productIndex] = action.payload.data;
+        }
+      })
+      .addCase(updateItemCategoryAssignment.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+
     // Upload Product Images
       .addCase(uploadProductImages.pending, (state) => {
         state.loading = true;
@@ -291,9 +356,11 @@ const newProductSlice = createSlice({
         state.loading = false;
         state.success = action.payload.message || 'Image deleted successfully';
         // Update the product in the products array
-        const productIndex = state.products.findIndex(p => p._id === action.payload.data._id);
-        if (productIndex !== -1) {
-          state.products[productIndex] = action.payload.data;
+        if (action.payload.data.item) {
+          const productIndex = state.products.findIndex(p => p._id === action.payload.data.item._id);
+          if (productIndex !== -1) {
+            state.products[productIndex] = action.payload.data.item;
+          }
         }
       })
       .addCase(deleteProductImage.rejected, (state, action) => {
@@ -316,6 +383,48 @@ const newProductSlice = createSlice({
         }
       })
       .addCase(deleteProductVideo.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+
+    // Size Chart Image Upload
+      .addCase(uploadSizeChartImage.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(uploadSizeChartImage.fulfilled, (state, action) => {
+        state.loading = false;
+        state.success = action.payload.message || 'Size chart image uploaded successfully';
+        // Update the product in the products array
+        if (action.payload.data.item) {
+          const productIndex = state.products.findIndex(p => p._id === action.payload.data.item._id);
+          if (productIndex !== -1) {
+            state.products[productIndex] = action.payload.data.item;
+          }
+        }
+      })
+      .addCase(uploadSizeChartImage.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+
+    // Size Chart Image Delete
+      .addCase(deleteSizeChartImage.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(deleteSizeChartImage.fulfilled, (state, action) => {
+        state.loading = false;
+        state.success = action.payload.message || 'Size chart image deleted successfully';
+        // Update the product in the products array
+        if (action.payload.data.item) {
+          const productIndex = state.products.findIndex(p => p._id === action.payload.data.item._id);
+          if (productIndex !== -1) {
+            state.products[productIndex] = action.payload.data.item;
+          }
+        }
+      })
+      .addCase(deleteSizeChartImage.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload;
       })

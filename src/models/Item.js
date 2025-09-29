@@ -95,6 +95,13 @@ const itemSchema = new mongoose.Schema(
         priority: { type: Number, default: 1 }
     }],
     
+    // Size chart image for measurement reference
+    sizeChartImage: {
+        url: { type: String, required: false },
+        uploadedAt: { type: Date, required: false },
+        filename: { type: String, required: false }
+    },
+    
     // Categories (optional for draft items, required for published items)
     subCategoryId: { type: mongoose.Schema.Types.ObjectId, ref: "SubCategory", required: false },
     categoryId: { type: mongoose.Schema.Types.ObjectId, ref: "Category", required: false },

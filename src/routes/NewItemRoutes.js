@@ -24,6 +24,21 @@ router.get("/status/:status", (req, res) => {
   newItemController.getProductsByStatus(req, res);
 });
 
+// Get items by subcategory
+router.get("/subcategory/:subCategoryId", (req, res) => {
+  newItemController.getItemsBySubCategory(req, res);
+});
+
+// Get latest items by subcategory
+router.get("/latest-items/:subCategoryId", (req, res) => {
+  newItemController.getLatestItemsBySubCategory(req, res);
+});
+
+// Update category and subcategory assignment for an item
+router.put("/:itemId/category-assignment", (req, res) => {
+  newItemController.updateItemCategoryAssignment(req, res);
+});
+
 // Standard CRUD operations
 router.get("/", newItemController.getAllItems);
 router.get("/:itemId", newItemController.getItemById);
