@@ -5,9 +5,17 @@ const { ApiResponse } = require("../../utils/ApiResponse");
 exports.create = async (req, res) => {
   try {
     const userId = req.user._id; // Extracting userId from token
-    const { type } = req.body;
+    const { type, phone, ...otherFields } = req.body;
 
-    // Ensure user does not have more than one 'current' or 'new' address
+    // Map phone to phoneNumber if phone is provided
+    const addressData = {
+      ...otherFields,
+      phoneNumber: phone || otherFields.phoneNumber,
+      type,
+      user: userId
+    };
+
+    // Ensure user does not have more than one 'current' address
     const existingAddress = await Address.findOne({ user: userId, type });
 
     if (existingAddress && type === "current") {
@@ -15,13 +23,14 @@ exports.create = async (req, res) => {
     }
 
     // Create new address with userId from token
-    const address = new Address({ ...req.body, user: userId });
+    const address = new Address(addressData);
     await address.save();
 
     res.status(201).json(ApiResponse(address, "Address added successfully", true, 201));
   } catch (error) {
     console.error("Error creating address:", error);
-    res.status(500).json(ApiResponse(null, "Server error", false, 500));
+    console.error("Request body:", req.body);
+    res.status(500).json(ApiResponse(null, `Server error: ${error.message}`, false, 500));
   }
 };
 

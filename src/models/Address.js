@@ -33,8 +33,11 @@ const addressSchema = new Schema(
     // Contact phone number for delivery or verification
     phoneNumber: { type: String, required: true },
 
-    // Type of address: "current" or "new"
-    type: { type: String, enum: ["current", "new"], required: true },
+    // Optional apartment/unit/suite number
+    apartment: { type: String, required: false },
+
+    // Type of address: expanded to include more types
+    type: { type: String, enum: ["current", "new", "home", "work", "other"], required: true },
   },
   {
     timestamps: true, // Automatically includes createdAt and updatedAt fields
