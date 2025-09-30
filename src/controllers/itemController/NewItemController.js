@@ -1,5 +1,6 @@
 const Item = require("../../models/Item");
 const { ApiResponse } = require("../../utils/ApiResponse");
+const { generateSKU, ensureValidSKUs, validateProductForLive } = require("../../utils/skuUtils");
 
 // Create basic product (Phase 1 of the new flow)
 const createBasicProduct = async (req, res) => {
@@ -72,7 +73,7 @@ const createBasicProduct = async (req, res) => {
       quantity: parseInt(size.quantity) || parseInt(size.stock) || 0,
       stock: parseInt(size.stock) || parseInt(size.quantity) || 0,
       hsnCode: size.hsnCode || size.hsn || '',
-      sku: size.sku || `SKU-${Date.now()}-${index}`,
+      sku: size.sku, // Will be validated by ensureValidSKUs
       barcode: size.barcode || size.barcodeNo || '',
       regularPrice: parseFloat(size.regularPrice) || parseFloat(size.price) || parseFloat(defaultPrice),
       salePrice: parseFloat(size.salePrice) || parseFloat(size.price) || parseFloat(defaultPrice),
@@ -87,12 +88,15 @@ const createBasicProduct = async (req, res) => {
       inseamLengthIn: size.inseamLengthIn && parseFloat(size.inseamLengthIn) ? parseFloat(size.inseamLengthIn) : undefined,
       chestIn: size.chestIn && parseFloat(size.chestIn) ? parseFloat(size.chestIn) : undefined,
       frontLengthIn: size.frontLengthIn && parseFloat(size.frontLengthIn) ? parseFloat(size.frontLengthIn) : undefined,
-      acrossShoulderIn: size.acrossShoulderIn && parseFloat(size.acrossShoulderIn) ? parseFloat(size.acrossShoulderIn) : undefined,
+      acrossShoulderIn: size.acrossShoulderIn && parseFloat(size.acrossShouldarIn) ? parseFloat(size.acrossShoulderIn) : undefined,
       // Meta fields
       metaTitle: size.metaTitle || '',
       metaDescription: size.metaDescription || '',
       slugUrl: size.slugUrl || ''
     }));
+
+    // Ensure all sizes have valid SKUs using utility function
+    const sizesWithValidSKUs = ensureValidSKUs(formattedSizes, productNameToUse);
 
     console.log("Formatted sizes:", JSON.stringify(formattedSizes, null, 2));
 
@@ -108,7 +112,7 @@ const createBasicProduct = async (req, res) => {
       returnable,
       categoryId: categoryId || null,
       subCategoryId: subCategoryId || null,
-      sizes: formattedSizes,
+      sizes: sizesWithValidSKUs,
       colors: Array.isArray(colors) ? colors.map(color => ({
         name: color.name || color,
         hexCode: color.hexCode || '#000000',
@@ -299,7 +303,15 @@ const getItemById = async (req, res) => {
 const updateItem = async (req, res) => {
   try {
     const { itemId } = req.params;
-    const updateData = { ...req.body, updatedAt: new Date() };
+    let updateData = { ...req.body, updatedAt: new Date() };
+
+    console.log("Updating item with data:", JSON.stringify(updateData, null, 2));
+
+    // If updating sizes, ensure all sizes have valid SKUs using utility
+    if (updateData.sizes && Array.isArray(updateData.sizes)) {
+      const productName = updateData.productName || 'Product';
+      updateData.sizes = ensureValidSKUs(updateData.sizes, productName);
+    }
 
     const updatedItem = await Item.findOneAndUpdate(
       { $or: [{ itemId }, { _id: itemId }] },
@@ -376,6 +388,24 @@ const updateProductStatus = async (req, res) => {
       return res.status(400).json(
         ApiResponse(null, "Invalid status. Must be one of: draft, live, scheduled, inactive", false, 400)
       );
+    }
+
+    // If trying to make item live, validate using utility function
+    if (status === 'live') {
+      const item = await Item.findOne({ $or: [{ itemId }, { _id: itemId }] });
+      if (!item) {
+        return res.status(404).json(
+          ApiResponse(null, "Item not found", false, 404)
+        );
+      }
+
+      // Validate product for live status using utility
+      const validation = validateProductForLive(item);
+      if (!validation.isValid) {
+        return res.status(400).json(
+          ApiResponse(null, `Cannot make item live: ${validation.errors.join(', ')}`, false, 400)
+        );
+      }
     }
 
     const updatedItem = await Item.findOneAndUpdate(

@@ -82,6 +82,30 @@ const ItemManagementSingleProductUpload = () => {
     ]
   });
 
+  // SKU generation helper function
+  const generateSKU = useCallback((productName, sizeName, index) => {
+    const timestamp = Date.now();
+    const productSlug = productName.toLowerCase().replace(/[^a-z0-9]/g, '').substring(0, 15);
+    const sizeSlug = sizeName.toLowerCase().replace(/[^a-z0-9]/g, '').substring(0, 5);
+    return `${productSlug}-${sizeSlug}-${timestamp}-${index}`.toUpperCase();
+  }, []);
+
+  // Auto-generate SKU when product name or size name changes
+  const updateSKUForSize = useCallback((sizeIndex, newSizeName = null, newProductName = null) => {
+    const currentProductName = newProductName || formData.productName;
+    const currentSizeName = newSizeName || formData.sizes[sizeIndex]?.sizeName;
+    
+    if (currentProductName && currentSizeName) {
+      const newSKU = generateSKU(currentProductName, currentSizeName, sizeIndex);
+      setFormData(prev => ({
+        ...prev,
+        sizes: prev.sizes.map((size, index) => 
+          index === sizeIndex ? { ...size, sku: newSKU } : size
+        )
+      }));
+    }
+  }, [formData.productName, formData.sizes, generateSKU]);
+
   const [stockSizeOption, setStockSizeOption] = useState('noSize');
   
   // State for available filters
@@ -212,6 +236,28 @@ const ItemManagementSingleProductUpload = () => {
         return;
       }
 
+      // SKU validation for sizes
+      if (stockSizeOption === 'addSize') {
+        const sizesWithContent = formData.sizes.filter(size => 
+          size.sizeName?.trim() || size.quantity || size.regularPrice || size.salePrice
+        );
+        
+        for (let i = 0; i < sizesWithContent.length; i++) {
+          const size = sizesWithContent[i];
+          if (!size.sku || !size.sku.trim()) {
+            // Auto-generate SKU if missing
+            const generatedSKU = generateSKU(formData.productName, size.sizeName || `Size-${i+1}`, i);
+            size.sku = generatedSKU;
+            console.log(`Auto-generated SKU for size ${size.sizeName || i+1}:`, generatedSKU);
+          }
+          
+          if (!size.sizeName?.trim()) {
+            setError(`Size name is required for size ${i + 1}. Please fill in all size details or remove empty sizes.`);
+            return;
+          }
+        }
+      }
+
       // Add timestamp to product name to avoid duplicates during testing
       const uniqueProductName = isEditMode ? formData.productName : `${formData.productName} ${Date.now()}`;
 
@@ -329,7 +375,16 @@ const ItemManagementSingleProductUpload = () => {
       ...prev,
       [field]: value
     }));
-  }, []);
+    
+    // Auto-generate SKUs when product name changes
+    if (field === 'productName' && value.trim()) {
+      formData.sizes.forEach((size, index) => {
+        if (size.sizeName) {
+          updateSKUForSize(index, size.sizeName, value);
+        }
+      });
+    }
+  }, [formData.sizes, updateSKUForSize]);
 
   const handleSizeChange = useCallback((sizeIndex, field, value) => {
     setFormData(prev => ({
@@ -338,7 +393,12 @@ const ItemManagementSingleProductUpload = () => {
         index === sizeIndex ? { ...size, [field]: value } : size
       )
     }));
-  }, []);
+    
+    // Auto-generate SKU when size name changes
+    if (field === 'sizeName' && value.trim() && formData.productName.trim()) {
+      updateSKUForSize(sizeIndex, value, formData.productName);
+    }
+  }, [formData.productName, updateSKUForSize]);
 
   const addNewSize = useCallback(() => {
     setFormData(prev => ({
@@ -673,13 +733,34 @@ const ItemManagementSingleProductUpload = () => {
 
                         {/* SKU */}
                         <div>
-                          <p className="font-['Montserrat'] text-[14px] text-black mb-1">SKU</p>
+                          <p className="font-['Montserrat'] text-[14px] text-black mb-1">
+                            SKU <span className="text-red-500">*</span>
+                            {!size.sku && size.sizeName && formData.productName && (
+                              <button
+                                type="button"
+                                onClick={() => updateSKUForSize(sizeIndex, size.sizeName, formData.productName)}
+                                className="ml-1 text-xs text-blue-500 hover:text-blue-700"
+                                title="Generate SKU"
+                              >
+                                [Auto]
+                              </button>
+                            )}
+                          </p>
                           <input
                             type="text"
                             value={size.sku || ''}
                             onChange={(e) => handleSizeChange(sizeIndex, 'sku', e.target.value)}
-                            className="w-[118px] h-[47px] border-2 border-black rounded-[12px] px-2"
+                            className={`w-[118px] h-[47px] border-2 rounded-[12px] px-2 ${
+                              !size.sku && (size.sizeName || size.quantity || size.regularPrice) 
+                                ? 'border-red-500 bg-red-50' 
+                                : 'border-black'
+                            }`}
+                            placeholder="Auto-gen"
+                            required={stockSizeOption === 'addSize'}
                           />
+                          {!size.sku && (size.sizeName || size.quantity || size.regularPrice) && (
+                            <p className="text-xs text-red-500 mt-1">Required for live products</p>
+                          )}
                         </div>
 
                         {/* Barcode no */}
@@ -963,14 +1044,34 @@ const ItemManagementSingleProductUpload = () => {
                 );
               })}
 
-              {/* Add New Size Button */}
-              <div className="absolute left-[69px]" style={{ top: `${2070 + (Math.max(0, formData.sizes.length - 2) * 700)}px` }}>
+              {/* Utility Buttons Row */}
+              <div className="flex space-x-4 absolute left-[69px]" style={{ top: `${2070 + (Math.max(0, formData.sizes.length - 2) * 700)}px` }}>
                 <button
                   type="button"
                   onClick={addNewSize}
                   className="px-6 py-3 bg-[#28a745] text-white rounded-[8px] font-['Montserrat'] font-medium text-[16px] shadow-[0px_1px_2px_0px_rgba(16,24,40,0.05)] hover:bg-[#218838] transition-colors"
                 >
                   + Add New Size
+                </button>
+                
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!formData.productName.trim()) {
+                      alert('Please enter a product name first');
+                      return;
+                    }
+                    // Auto-generate SKUs for all sizes that need them
+                    formData.sizes.forEach((size, index) => {
+                      if (size.sizeName && (!size.sku || size.sku.trim() === '')) {
+                        updateSKUForSize(index, size.sizeName, formData.productName);
+                      }
+                    });
+                  }}
+                  className="px-6 py-3 bg-[#ffc107] text-black rounded-[8px] font-['Montserrat'] font-medium text-[16px] shadow-[0px_1px_2px_0px_rgba(16,24,40,0.05)] hover:bg-[#e0a800] transition-colors"
+                  title="Generate SKUs for all sizes that are missing them"
+                >
+                  🔧 Auto-Generate SKUs
                 </button>
               </div>
             </>

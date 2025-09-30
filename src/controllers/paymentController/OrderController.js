@@ -6,9 +6,13 @@ const Item = require("../../models/Item");
 const PromoCode = require("../../models/PromoCodes");
 // Note: ItemDetails functionality is now merged into Item model
 
+// Load Razorpay credentials from environment variables
+const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || "rzp_live_VRU7ggfYLI7DWV";
+const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || "giunOIOED3FhjWxW2dZ2peNe";
+
 const razorpay = new Razorpay({
-  key_id: "rzp_live_VRU7ggfYLI7DWV",
-  key_secret: "giunOIOED3FhjWxW2dZ2peNe",
+  key_id: RAZORPAY_KEY_ID,
+  key_secret: RAZORPAY_KEY_SECRET,
 });
 
 const SHIPROCKET_API_BASE = "https://apiv2.shiprocket.in/v1/external";
@@ -293,7 +297,7 @@ exports.verifyPayment = async (req, res) => {
     // Verify Razorpay Payment Signature
     const body = `${razorpay_order_id}|${razorpay_payment_id}`;
     const expectedSignature = crypto
-      .createHmac("sha256", "giunOIOED3FhjWxW2dZ2peNe")
+      .createHmac("sha256", RAZORPAY_KEY_SECRET)
       .update(body)
       .digest("hex");
 
@@ -558,7 +562,7 @@ exports.cancelOrder = async (req, res) => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Basic ${Buffer.from("rzp_live_VRU7ggfYLI7DWV:giunOIOED3FhjWxW2dZ2peNe").toString("base64")}`,
+          Authorization: `Basic ${Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString("base64")}`,
         },
         body: JSON.stringify({ amount: order.total_price * 100, speed: "optimum" }),
       });
@@ -1509,59 +1513,131 @@ exports.adminGetAllOrders = async (req, res) => {
 // Get order statistics for admin dashboard
 exports.adminGetOrderStatistics = async (req, res) => {
   try {
+    console.log('🔍 adminGetOrderStatistics called');
+    
+    // First, let's get basic counts to ensure the aggregation works
+    const totalOrders = await Order.countDocuments();
+    console.log('📊 Total orders in database:', totalOrders);
+
+    if (totalOrders === 0) {
+      return res.status(200).json({
+        success: true,
+        totalOrders: 0,
+        pendingOrders: 0,
+        processingOrders: 0,
+        shippedOrders: 0,
+        deliveredOrders: 0,
+        cancelledOrders: 0,
+        paidOrders: 0,
+        returnRequests: 0,
+        exchangeRequests: 0,
+        totalRevenue: 0
+      });
+    }
+
+    // Use safer aggregation with better error handling
     const stats = await Order.aggregate([
       {
         $group: {
           _id: null,
           totalOrders: { $sum: 1 },
-          pendingOrders: {
-            $sum: { $cond: [{ $eq: ["$order_status", "Pending"] }, 1, 0] }
+          pendingCount: {
+            $sum: { 
+              $cond: [
+                { $eq: [{ $ifNull: ["$order_status", "Pending"] }, "Pending"] }, 
+                1, 
+                0
+              ] 
+            }
           },
-          acceptedOrders: {
-            $sum: { $cond: [{ $eq: ["$order_status", "Accepted"] }, 1, 0] }
+          processingCount: {
+            $sum: { 
+              $cond: [
+                { $eq: [{ $ifNull: ["$order_status", ""] }, "Processing"] }, 
+                1, 
+                0
+              ] 
+            }
           },
-          rejectedOrders: {
-            $sum: { $cond: [{ $eq: ["$order_status", "Rejected"] }, 1, 0] }
+          shippedCount: {
+            $sum: { 
+              $cond: [
+                { $eq: [{ $ifNull: ["$order_status", ""] }, "Shipped"] }, 
+                1, 
+                0
+              ] 
+            }
           },
-          shippedOrders: {
-            $sum: { $cond: [{ $eq: ["$shipping_status", "Shipped"] }, 1, 0] }
+          deliveredCount: {
+            $sum: { 
+              $cond: [
+                { $eq: [{ $ifNull: ["$order_status", ""] }, "Delivered"] }, 
+                1, 
+                0
+              ] 
+            }
           },
-          deliveredOrders: {
-            $sum: { $cond: [{ $eq: ["$shipping_status", "Delivered"] }, 1, 0] }
+          cancelledCount: {
+            $sum: { 
+              $cond: [
+                { $eq: [{ $ifNull: ["$order_status", ""] }, "Cancelled"] }, 
+                1, 
+                0
+              ] 
+            }
           },
-          returnRequests: {
-            $sum: { $cond: [{ $ne: ["$refund.status", null] }, 1, 0] }
+          paidCount: {
+            $sum: { 
+              $cond: [
+                { $eq: [{ $ifNull: ["$payment_status", "Pending"] }, "Paid"] }, 
+                1, 
+                0
+              ] 
+            }
           },
-          exchangeRequests: {
-            $sum: { $cond: [{ $ne: ["$exchange.status", null] }, 1, 0] }
-          },
-          totalRevenue: { $sum: "$totalAmount" }
+          totalRevenue: { 
+            $sum: { 
+              $cond: [
+                { $eq: [{ $ifNull: ["$payment_status", "Pending"] }, "Paid"] },
+                { $ifNull: ["$total_price", 0] },
+                0
+              ]
+            }
+          }
         }
       }
     ]);
 
-    const statistics = stats[0] || {
-      totalOrders: 0,
-      pendingOrders: 0,
-      acceptedOrders: 0,
-      rejectedOrders: 0,
-      shippedOrders: 0,
-      deliveredOrders: 0,
-      returnRequests: 0,
-      exchangeRequests: 0,
-      totalRevenue: 0
+    const result = stats[0] || {};
+    
+    const statistics = {
+      totalOrders: result.totalOrders || 0,
+      pendingOrders: result.pendingCount || 0,
+      processingOrders: result.processingCount || 0,
+      shippedOrders: result.shippedCount || 0,
+      deliveredOrders: result.deliveredCount || 0,
+      cancelledOrders: result.cancelledCount || 0,
+      paidOrders: result.paidCount || 0,
+      returnRequests: 0, // We'll handle this separately if needed
+      exchangeRequests: 0, // We'll handle this separately if needed
+      totalRevenue: result.totalRevenue || 0
     };
+
+    console.log('📊 Order statistics calculated:', statistics);
 
     res.status(200).json({
       success: true,
       ...statistics
     });
   } catch (error) {
-    console.error("Error fetching order statistics:", error);
+    console.error("❌ Error fetching order statistics:", error);
+    console.error('Full error stack:', error.stack);
+    
     res.status(500).json({
       success: false,
       message: "Failed to fetch order statistics",
-      error: error.message
+      error: error.message,
+      details: process.env.NODE_ENV === 'development' ? error.stack : undefined
     });
   }
 };
@@ -1604,33 +1680,108 @@ exports.adminGetOrderById = async (req, res) => {
 // Update order status
 exports.adminUpdateOrderStatus = async (req, res) => {
   try {
-    const { orderId } = req.params;
-    const { status, notes } = req.body;
+    console.log("🔧 Admin updateOrderStatus called with:", {
+      orderId: req.params.orderId,
+      body: req.body,
+      user: req.user ? req.user._id : 'No user'
+    });
 
-    const order = await Order.findById(orderId);
+    const { orderId } = req.params;
+    const { status, notes, shipping_status } = req.body;
+
+    // Validate required parameters
+    if (!status) {
+      console.error("❌ Missing status in request body");
+      return res.status(400).json({
+        success: false,
+        message: "Status is required"
+      });
+    }
+
+    // Validate and normalize status values
+    const validOrderStatuses = ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled', 'Accepted'];
+    const validShippingStatuses = ['Pending', 'Shipped', 'In Transit', 'Delivered', 'Cancelled'];
+    
+    // Normalize status to proper case
+    const normalizedStatus = status.charAt(0).toUpperCase() + status.slice(1).toLowerCase();
+    const normalizedShippingStatus = shipping_status ? 
+      shipping_status.charAt(0).toUpperCase() + shipping_status.slice(1).toLowerCase() : null;
+    
+    // Special case for "In Transit"
+    const finalShippingStatus = normalizedShippingStatus === 'In transit' ? 'In Transit' : normalizedShippingStatus;
+    
+    if (!validOrderStatuses.includes(normalizedStatus)) {
+      console.error("❌ Invalid order status:", status, "normalized:", normalizedStatus);
+      return res.status(400).json({
+        success: false,
+        message: `Invalid status. Must be one of: ${validOrderStatuses.join(', ')}`
+      });
+    }
+
+    if (finalShippingStatus && !validShippingStatuses.includes(finalShippingStatus)) {
+      console.error("❌ Invalid shipping status:", shipping_status, "normalized:", finalShippingStatus);
+      return res.status(400).json({
+        success: false,
+        message: `Invalid shipping status. Must be one of: ${validShippingStatuses.join(', ')}`
+      });
+    }
+
+    console.log("🔍 Finding order with ID:", orderId);
+    const order = await Order.findById(orderId).populate('user', 'firstName lastName email').populate('items', 'name price');
+    
     if (!order) {
+      console.error("❌ Order not found:", orderId);
       return res.status(404).json({
         success: false,
         message: "Order not found"
       });
     }
 
+    console.log("📦 Current order status:", {
+      current_order_status: order.order_status,
+      current_shipping_status: order.shipping_status,
+      new_order_status: normalizedStatus,
+      new_shipping_status: finalShippingStatus
+    });
+
     // Update order status
-    order.order_status = status;
-    if (notes) {
-      order.adminNotes = notes;
+    order.order_status = normalizedStatus;
+    
+    // Update shipping status if provided
+    if (finalShippingStatus) {
+      order.shipping_status = finalShippingStatus;
     }
-    order.lastUpdated = new Date();
 
     await order.save();
+
+    console.log("✅ Order status updated successfully:", {
+      orderId: order._id,
+      order_status: order.order_status,
+      shipping_status: order.shipping_status
+    });
 
     res.status(200).json({
       success: true,
       message: "Order status updated successfully",
-      order
+      order: {
+        _id: order._id,
+        order_status: order.order_status,
+        shipping_status: order.shipping_status,
+        payment_status: order.payment_status,
+        total_price: order.total_price,
+        created_at: order.created_at,
+        user: order.user,
+        items: order.items
+      }
     });
   } catch (error) {
-    console.error("Error updating order status:", error);
+    console.error("❌ Error updating order status:", {
+      error: error.message,
+      stack: error.stack,
+      orderId: req.params.orderId,
+      body: req.body
+    });
+    
     res.status(500).json({
       success: false,
       message: "Failed to update order status",

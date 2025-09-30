@@ -4,10 +4,15 @@ const Order = require("../../models/Order");
 const { uploadMultipart, deleteFileFromS3 } = require("../../utils/S3");
 const mongoose = require("mongoose");
 const Item = require("../../models/Item");
+const { findSizeVariant } = require("../../utils/skuUtils");
+
+// Razorpay configuration with environment variables
+const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || "rzp_live_VRU7ggfYLI7DWV";
+const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || "giunOIOED3FhjWxW2dZ2peNe";
 
 const razorpay = new Razorpay({
-  key_id: "rzp_live_VRU7ggfYLI7DWV",
-  key_secret: "giunOIOED3FhjWxW2dZ2peNe",
+  key_id: RAZORPAY_KEY_ID,
+  key_secret: RAZORPAY_KEY_SECRET,
 });
 
 const SHIPROCKET_API_BASE = "https://apiv2.shiprocket.in/v1/external";
@@ -45,17 +50,42 @@ exports.createOrder = async (req, res) => {
       return res.status(400).json({ error: "One or more items not found" });
     }
 
-    // Validate SKUs in Items (merged model)
+    // Enhanced SKU validation with fallback handling using utility
     const itemDetails = await Item.find({ _id: { $in: itemIds } });
+    const validatedCart = [];
+    
     for (const cartItem of cart) {
       const detail = itemDetails.find(d => d._id.toString() === cartItem.itemId);
       if (!detail) {
         return res.status(400).json({ error: `Item not found for item ${cartItem.itemId}` });
       }
-      const skuExists = detail.sizes.some(size => size.sku === cartItem.sku);
-      if (!skuExists) {
-        return res.status(400).json({ error: `Invalid SKU ${cartItem.sku} for item ${cartItem.itemId}` });
+      
+      // Use utility function to find size variant with fallback logic
+      const sizeVariant = findSizeVariant(detail.sizes, cartItem.sku, cartItem.size);
+      
+      if (!sizeVariant) {
+        return res.status(400).json({ 
+          error: `No valid size variant found for item ${detail.productName} (ID: ${cartItem.itemId}). Please ensure the item has at least one size configured with a valid SKU.` 
+        });
       }
+      
+      // Check stock availability
+      const availableStock = sizeVariant.stock || sizeVariant.quantity || 0;
+      if (availableStock < cartItem.quantity) {
+        return res.status(400).json({ 
+          error: `Insufficient stock for item ${detail.productName} (${sizeVariant.size}). Available: ${availableStock}, Requested: ${cartItem.quantity}` 
+        });
+      }
+      
+      console.log(`✅ Validated cart item: ${detail.productName} - Size: ${sizeVariant.size}, SKU: ${sizeVariant.sku}, Stock: ${availableStock}`);
+      
+      validatedCart.push({
+        ...cartItem,
+        sku: sizeVariant.sku,
+        size: sizeVariant.size,
+        price: sizeVariant.regularPrice || sizeVariant.salePrice || 0,
+        itemName: detail.productName
+      });
     }
 
     const options = {
@@ -68,11 +98,13 @@ exports.createOrder = async (req, res) => {
     // Create Razorpay Order
     const order = await razorpay.orders.create(options);
 
-    // Prepare item_quantities with SKUs
-    const itemQuantities = cart.map(cartItem => ({
+    // Prepare item_quantities with validated SKUs
+    const itemQuantities = validatedCart.map(cartItem => ({
       item_id: cartItem.itemId,
       sku: cartItem.sku,
       quantity: cartItem.quantity,
+      size: cartItem.size,
+      price: cartItem.price
     }));
 
     // Save Order in Database
@@ -147,21 +179,60 @@ async function generateAWBWithCourier(shipmentId, token, preferredCourier = null
   }
 }
 
-// Verify Payment & Create Shiprocket Order
+// ⚡ FAST Payment Verification (1-2 seconds) - NO Shiprocket blocking
 exports.verifyPayment = async (req, res) => {
   try {
     const { razorpay_payment_id, razorpay_order_id, razorpay_signature } = req.body;
 
+    console.log("🔐 Payment verification started (FAST MODE):", {
+      razorpay_order_id,
+      razorpay_payment_id,
+      razorpay_signature: razorpay_signature ? "***provided***" : "missing",
+      timestamp: new Date().toISOString()
+    });
+
+    // Validate required fields
+    if (!razorpay_payment_id || !razorpay_order_id || !razorpay_signature) {
+      console.error("❌ Missing required payment verification fields:", {
+        has_payment_id: !!razorpay_payment_id,
+        has_order_id: !!razorpay_order_id,
+        has_signature: !!razorpay_signature
+      });
+      return res.status(400).json({ 
+        success: false, 
+        message: "Missing required payment verification data" 
+      });
+    }
+
     // Verify Razorpay Payment Signature
     const body = `${razorpay_order_id}|${razorpay_payment_id}`;
     const expectedSignature = crypto
-      .createHmac("sha256", "giunOIOED3FhjWxW2dZ2peNe")
+      .createHmac("sha256", RAZORPAY_KEY_SECRET)
       .update(body)
       .digest("hex");
 
+    console.log("🔍 Signature verification:", {
+      body_string: body,
+      expected_signature: expectedSignature,
+      received_signature: razorpay_signature,
+      key_secret_used: RAZORPAY_KEY_SECRET ? "***configured***" : "missing",
+      signatures_match: expectedSignature === razorpay_signature
+    });
+
     if (expectedSignature !== razorpay_signature) {
-      return res.status(400).json({ success: false, message: "Invalid signature" });
+      console.error("❌ Signature verification failed:", {
+        expected: expectedSignature,
+        received: razorpay_signature,
+        body: body,
+        secret_length: RAZORPAY_KEY_SECRET ? RAZORPAY_KEY_SECRET.length : 0
+      });
+      return res.status(400).json({ 
+        success: false, 
+        message: "Payment signature verification failed" 
+      });
     }
+
+    console.log("✅ Payment signature verified successfully");
 
     // Update Order Payment Status
     let order = await Order.findOneAndUpdate(
@@ -171,6 +242,8 @@ exports.verifyPayment = async (req, res) => {
           payment_status: "Paid",
           razorpay_payment_id,
           razorpay_signature,
+          shipping_status: "PENDING", // Add shipping status tracking
+          payment_verified_at: new Date()
         },
       },
       { new: true }
@@ -181,7 +254,7 @@ exports.verifyPayment = async (req, res) => {
     }
 
     // Track stock updates for Items to avoid multiple queries
-    const itemStockUpdates = new Map(); // Map to aggregate quantities per item
+    const itemStockUpdates = new Map();
 
     // Decrease Stock for Each Item in ItemDetails and Aggregate for Item
     for (const entry of order.item_quantities) {
@@ -207,8 +280,8 @@ exports.verifyPayment = async (req, res) => {
         );
       }
       
-      sizeEntry.stock -= quantity; // Decrease stock in Item
-      sizeEntry.quantity -= quantity; // Also update quantity field for consistency
+      sizeEntry.stock -= quantity;
+      sizeEntry.quantity -= quantity;
 
       // Aggregate quantity for Item stock update
       if (itemStockUpdates.has(itemId.toString())) {
@@ -226,7 +299,6 @@ exports.verifyPayment = async (req, res) => {
       if (!item) {
         throw new Error(`Item not found for ID: ${itemId}`);
       }
-      // Only update if Item has a stock field
       if (item.stock !== undefined) {
         if (item.stock < quantity) {
           throw new Error(
@@ -238,13 +310,87 @@ exports.verifyPayment = async (req, res) => {
       }
     }
 
+    // 🚀 IMMEDIATE RESPONSE - Payment verified successfully (1-2 seconds)
+    res.json({
+      success: true,
+      message: "Payment verified successfully! Shipping processing in background.",
+      order: {
+        _id: order._id,
+        razorpay_order_id: order.razorpay_order_id,
+        razorpay_payment_id: order.razorpay_payment_id,
+        total_price: order.total_price,
+        payment_status: order.payment_status,
+        shipping_status: "PENDING",
+        created_at: order.created_at || new Date(),
+        items: order.items,
+        address: order.address
+      }
+    });
+
+    // 🔄 Process shipping ASYNCHRONOUSLY (don't await - runs in background)
+    processShippingAsync(order._id.toString()).catch(error => {
+      console.error(`❌ Background shipping processing failed for order ${order._id}:`, error);
+      
+      // Update order with shipping failure status
+      Order.findByIdAndUpdate(order._id, {
+        shipping_status: "FAILED",
+        shipping_error: error.message,
+        shipping_failed_at: new Date()
+      }).catch(updateError => {
+        console.error("Failed to update shipping error status:", updateError);
+      });
+    });
+
+    console.log(`✅ Payment verified for order ${order._id} - Shipping processing started in background`);
+
+  } catch (error) {
+    console.error("Payment verification error:", error);
+
+    // Handle stock refund if payment verification fails after stock deduction
+    if (error.message.includes("Insufficient stock") && req.body.razorpay_payment_id) {
+      try {
+        const refund = await razorpay.payments.refund(req.body.razorpay_payment_id, {
+          amount: order ? order.total_price * 100 : 0,
+          speed: "optimum",
+        });
+        console.log("Refund initiated due to insufficient stock:", refund);
+      } catch (refundError) {
+        console.error("Refund failed:", refundError);
+      }
+    }
+
+    res.status(500).json({ 
+      success: false, 
+      message: "Payment verification failed", 
+      error: error.message 
+    });
+  }
+};
+
+// 🚚 Async Shipping Processing Function (runs in background)
+async function processShippingAsync(orderId) {
+  try {
+    console.log(`🚚 Starting background shipping processing for order ${orderId}...`);
+    
+    // Get order details
+    const order = await Order.findById(orderId).populate("items").populate("user");
+    if (!order) {
+      throw new Error(`Order ${orderId} not found for shipping processing`);
+    }
+
+    // Update shipping status to processing
+    await Order.findByIdAndUpdate(orderId, {
+      shipping_status: "PROCESSING",
+      shipping_started_at: new Date()
+    });
+
     // Get Shiprocket API Token
     const token = await getShiprocketToken();
     if (!token) {
-      return res.status(500).json({ success: false, message: "Failed to authenticate Shiprocket" });
+      throw new Error("Failed to authenticate with Shiprocket");
     }
 
-    // Create Order in Shiprocket
+    // Calculate shipping dimensions
     const totalWeight = Math.max(
       order.items.reduce((total, item) => total + (item.weight || 0.5), 0),
       0.5
@@ -253,6 +399,8 @@ exports.verifyPayment = async (req, res) => {
     const maxBreadth = Math.max(...order.items.map((item) => item.breadth ?? 0.5), 0.5);
     const maxHeight = Math.max(...order.items.map((item) => item.height ?? 0.5), 0.5);
 
+    // Create Order in Shiprocket
+    console.log(`📦 Creating Shiprocket order for ${orderId}...`);
     const shiprocketResponse = await fetch(`${SHIPROCKET_API_BASE}/orders/create/adhoc`, {
       method: "POST",
       headers: {
@@ -260,7 +408,7 @@ exports.verifyPayment = async (req, res) => {
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
-        order_id: order._id.toString(),
+        order_id: orderId,
         order_date: new Date().toISOString(),
         pickup_location: "warehouse",
         billing_customer_name: order.address.firstName || "Guest",
@@ -282,88 +430,195 @@ exports.verifyPayment = async (req, res) => {
         order_items: order.item_quantities.map((entry) => {
           const item = order.items.find((i) => i._id.toString() === entry.item_id.toString());
           return {
-            name: item ? item.name : "Unknown Item",
+            name: item ? (item.productName || item.name) : "Unknown Item",
             sku: entry.sku,
             units: entry.quantity,
-            selling_price: item ? item.price : 0,
+            selling_price: item ? (item.salePrice || item.price || 0) : 0,
           };
         }),
       }),
     });
 
     const shiprocketData = await shiprocketResponse.json();
-    if (shiprocketData.status_code === 1) {
-      order.shiprocket_shipment_id = shiprocketData.shipment_id;
-      order.shiprocket_orderId = shiprocketData.order_id;
-      await order.save();
+    console.log(`📋 Shiprocket response for order ${orderId}:`, shiprocketData);
 
+    if (shiprocketData.status_code === 1) {
+      // Update order with Shiprocket details
+      await Order.findByIdAndUpdate(orderId, {
+        shiprocket_shipment_id: shiprocketData.shipment_id,
+        shiprocket_orderId: shiprocketData.order_id
+      });
+
+      // Generate AWB
+      console.log(`🏷️  Generating AWB for shipment ${shiprocketData.shipment_id}...`);
       const awbResponse = await generateAWBWithCourier(shiprocketData.shipment_id, token);
-      if (awbResponse.success) {
+      
+      if (awbResponse.success && awbResponse.awbData && awbResponse.awbData.awb_code) {
         const awbData = awbResponse.awbData;
-        // Validate awbData structure
-        if (!awbData || !awbData.awb_code) {
-          console.error("Invalid AWB data structure:", awbData);
-          throw new Error("Failed to retrieve AWB code");
-        }
-        order.awb_code = awbData.awb_code;
-        order.shiprocket_shipment_id = awbData.shipment_id;
-        order.tracking_url = `https://shiprocket.co/tracking/${awbData.awb_code}`;
-        order.courier_company_id = awbData.courier_company_id;
-        order.courier_name = awbData.courier_name;
-        order.freight_charges = awbData.freight_charges;
-        order.applied_weight = awbData.applied_weight;
-        order.routing_code = awbData.routing_code;
-        order.invoice_no = awbData.invoice_no;
-        order.transporter_id = awbData.transporter_id;
-        order.transporter_name = awbData.transporter_name;
-        order.shipped_by = {
-          shipper_company_name: awbData.shipped_by.shipper_company_name,
-          shipper_address_1: awbData.shipped_by.shipper_address_1,
-          shipper_address_2: awbData.shipped_by.shipper_address_2,
-          shipper_city: awbData.shipped_by.shipper_city,
-          shipper_state: awbData.shipped_by.shipper_state,
-          shipper_country: awbData.shipped_by.shipper_country,
-          shipper_postcode: awbData.shipped_by.shipper_postcode,
-          shipper_phone: awbData.shipped_by.shipper_phone,
-          shipper_email: awbData.shipped_by.shipper_email,
-        };
-        await order.save();
-        return res.json({
-          success: true,
-          message: "Payment verified, Shiprocket order created & AWB generated!",
-          order,
-          shiprocketOrderId: shiprocketData.order_id,
-          awbCode: awbData.awb_code,
+        
+        // Update order with complete shipping details
+        await Order.findByIdAndUpdate(orderId, {
+          awb_code: awbData.awb_code,
+          tracking_url: `https://shiprocket.co/tracking/${awbData.awb_code}`,
+          courier_company_id: awbData.courier_company_id,
+          courier_name: awbData.courier_name,
+          freight_charges: awbData.freight_charges,
+          applied_weight: awbData.applied_weight,
+          routing_code: awbData.routing_code,
+          invoice_no: awbData.invoice_no,
+          transporter_id: awbData.transporter_id,
+          transporter_name: awbData.transporter_name,
+          shipped_by: awbData.shipped_by || {},
+          shipping_status: "SHIPPED",
+          shipping_completed_at: new Date()
         });
+
+        console.log(`✅ Shipping completed for order ${orderId}: AWB ${awbData.awb_code}, Courier: ${awbData.courier_name}`);
+        
+        // TODO: Send shipping confirmation email/SMS to user
+        // await sendShippingNotification(order.user.email, awbData.awb_code, awbData.courier_name);
+        
       } else {
-        console.error("AWB generation failed:", awbResponse.error);
-        // Proceed without AWB but log the failure
-        return res.json({
-          success: true,
-          message: "Payment verified and Shiprocket order created, but AWB generation failed",
-          order,
-          shiprocketOrderId: shiprocketData.order_id,
-          awbCode: "AWB generation failed",
+        console.error(`❌ AWB generation failed for order ${orderId}:`, awbResponse);
+        await Order.findByIdAndUpdate(orderId, {
+          shipping_status: "AWB_FAILED",
+          shipping_error: "AWB generation failed: " + JSON.stringify(awbResponse.error),
+          shipping_failed_at: new Date()
         });
       }
     } else {
-      throw new Error("Shiprocket order creation failed: " + JSON.stringify(shiprocketData));
+      throw new Error(`Shiprocket order creation failed: ${JSON.stringify(shiprocketData)}`);
     }
+
   } catch (error) {
-    console.error("Payment verification error:", error);
+    console.error(`❌ Background shipping processing failed for order ${orderId}:`, error);
+    
+    // Update order with shipping failure
+    await Order.findByIdAndUpdate(orderId, {
+      shipping_status: "FAILED",
+      shipping_error: error.message,
+      shipping_failed_at: new Date()
+    }).catch(updateError => {
+      console.error("Failed to update shipping error status:", updateError);
+    });
+    
+    throw error; // Re-throw for upstream error handling
+  }
+}
 
-    if (error.message.includes("Insufficient stock") && req.body.razorpay_payment_id && order) {
-      try {
-        const refund = await razorpay.payments.refund(req.body.razorpay_payment_id, {
-          amount: order.total_price * 100,
-          speed: "optimum",
-        });
-        console.log("Refund initiated due to insufficient stock:", refund);
-      } catch (refundError) {
-        console.error("Refund failed:", refundError);
-      }
+// 📊 Get Shipping Status (for frontend polling)
+exports.getShippingStatus = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({ 
+        success: false, 
+        message: "Invalid order ID" 
+      });
     }
 
-    res.status(500).json({ success: false, message: "Payment verification failed", error: error.message });
+    const order = await Order.findById(orderId).select(
+      'shipping_status shipping_error awb_code tracking_url courier_name shiprocket_orderId payment_status created_at shipping_started_at shipping_completed_at shipping_failed_at'
+    );
+
+    if (!order) {
+      return res.status(404).json({ 
+        success: false, 
+        message: "Order not found" 
+      });
+    }
+
+    res.json({
+      success: true,
+      orderId: orderId,
+      paymentStatus: order.payment_status,
+      shippingStatus: order.shipping_status || "PENDING",
+      shippingError: order.shipping_error || null,
+      awbCode: order.awb_code || null,
+      trackingUrl: order.tracking_url || null,
+      courierName: order.courier_name || null,
+      shiprocketOrderId: order.shiprocket_orderId || null,
+      timestamps: {
+        orderCreated: order.created_at,
+        shippingStarted: order.shipping_started_at,
+        shippingCompleted: order.shipping_completed_at,
+        shippingFailed: order.shipping_failed_at
+      }
+    });
+
+  } catch (error) {
+    console.error("Get shipping status error:", error);
+    res.status(500).json({ 
+      success: false, 
+      message: "Failed to get shipping status", 
+      error: error.message 
+    });
+  }
+};
+
+// 🔄 Retry Failed Shipping (manual retry endpoint)
+exports.retryShipping = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({ 
+        success: false, 
+        message: "Invalid order ID" 
+      });
+    }
+
+    const order = await Order.findById(orderId);
+    if (!order) {
+      return res.status(404).json({ 
+        success: false, 
+        message: "Order not found" 
+      });
+    }
+
+    // Check if order payment is completed
+    if (order.payment_status !== "Paid") {
+      return res.status(400).json({ 
+        success: false, 
+        message: "Cannot retry shipping for unpaid order" 
+      });
+    }
+
+    // Check if shipping is in a retry-able state
+    const retryableStatuses = ["FAILED", "AWB_FAILED", "PENDING"];
+    if (!retryableStatuses.includes(order.shipping_status)) {
+      return res.status(400).json({ 
+        success: false, 
+        message: `Cannot retry shipping from status: ${order.shipping_status}` 
+      });
+    }
+
+    // Reset shipping status and start retry
+    await Order.findByIdAndUpdate(orderId, {
+      shipping_status: "RETRYING",
+      shipping_error: null,
+      shipping_started_at: new Date()
+    });
+
+    // Process shipping asynchronously
+    processShippingAsync(orderId).catch(error => {
+      console.error(`❌ Shipping retry failed for order ${orderId}:`, error);
+    });
+
+    res.json({
+      success: true,
+      message: "Shipping retry initiated",
+      orderId: orderId,
+      status: "RETRYING"
+    });
+
+  } catch (error) {
+    console.error("Retry shipping error:", error);
+    res.status(500).json({ 
+      success: false, 
+      message: "Failed to retry shipping", 
+      error: error.message 
+    });
   }
 };

@@ -54,8 +54,23 @@ const orderSchema = new mongoose.Schema({
   },
   shipping_status: {
     type: String,
-    enum: ['Pending', 'Shipped', 'In Transit', 'Delivered', 'Cancelled'],
-    default: 'Pending',
+    enum: ['PENDING', 'PROCESSING', 'SHIPPED', 'RETRYING', 'FAILED', 'AWB_FAILED', 'In Transit', 'Delivered', 'Cancelled'],
+    default: 'PENDING',
+  },
+  shipping_error: {
+    type: String,
+  },
+  payment_verified_at: {
+    type: Date,
+  },
+  shipping_started_at: {
+    type: Date,
+  },
+  shipping_completed_at: {
+    type: Date,
+  },
+  shipping_failed_at: {
+    type: Date,
   },
   address: {
     firstName: String,
