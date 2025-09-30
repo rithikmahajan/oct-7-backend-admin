@@ -5,6 +5,20 @@ const { verifyToken } = require("../middleware/VerifyToken");
 const router = express.Router();
 
 /**
+ * @route   GET /user
+ * @desc    Get current authenticated user's points information  
+ * @access  Protected
+ */
+router.get("/user", verifyToken, pointsController.getCurrentUserPoints);
+
+/**
+ * @route   POST /redeem
+ * @desc    Redeem points for current authenticated user
+ * @access  Protected
+ */
+router.post("/redeem", verifyToken, pointsController.redeemCurrentUserPoints);
+
+/**
  * @route   GET /config
  * @desc    Get points system configuration
  * @access  Protected (Admin)

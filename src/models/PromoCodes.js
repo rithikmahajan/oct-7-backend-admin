@@ -8,6 +8,16 @@ const promoCodeSchema = new mongoose.Schema({
     trim: true,
     uppercase: true,
   },
+  title: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  description: {
+    type: String,
+    required: true,
+    trim: true,
+  },
   discountType: {
     type: String,
     required: true,
@@ -21,6 +31,11 @@ const promoCodeSchema = new mongoose.Schema({
   minOrderValue: {
     type: Number,
     default: 0,
+    min: 0,
+  },
+  maxDiscountAmount: {
+    type: Number,
+    default: null, // null means no cap
     min: 0,
   },
   startDate: {
@@ -41,10 +56,36 @@ const promoCodeSchema = new mongoose.Schema({
     default: 0,
     min: 0,
   },
+  perUserLimit: {
+    type: Number,
+    default: 1,
+    min: 1,
+  },
   isActive: {
     type: Boolean,
     default: true,
   },
+  isPublic: {
+    type: Boolean,
+    default: false, // true = available to all users
+  },
+  isPersonalized: {
+    type: Boolean,
+    default: false, // true = user-specific logic applies
+  },
+  targetUserSegment: {
+    type: String,
+    enum: ['all', 'new_users', 'returning_users', 'vip', 'inactive_users'],
+    default: 'all',
+  },
+  categoryIds: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Category',
+  }],
+  productIds: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Item',
+  }],
   createdAt: {
     type: Date,
     default: Date.now,

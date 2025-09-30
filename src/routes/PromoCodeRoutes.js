@@ -16,11 +16,24 @@ const {
   clonePromoCode
 } = require('../controllers/promoCodeController/PromoCodeController');
 const { isAuthenticated, isAdmin } = require('../middleware/authMiddleware');
+const { verifyToken } = require('../middleware/VerifyToken');
 
 // Public route for validating promo codes
-router.post('/promo-codes/validate', validatePromoCode);
+router.post('/validate', validatePromoCode);
+router.post('/promo-codes/validate', validatePromoCode); // Legacy support
 
-// Admin-only routes for managing promo codes
+// User routes for fetching available promo codes
+router.get('/user/available', verifyToken, require('../controllers/promoCodeController/PromoCodeController').getAvailablePromoCodesForUser);
+router.get('/public', require('../controllers/promoCodeController/PromoCodeController').getPublicPromoCodes);
+
+// Admin-only routes for managing promo codes - Simple routes
+router.post('/create', isAuthenticated, isAdmin, createPromoCode);
+router.get('/all', isAuthenticated, isAdmin, getAllPromoCodes);
+router.get('/:id', isAuthenticated, isAdmin, getPromoCodeById);
+router.put('/:id', isAuthenticated, isAdmin, updatePromoCode);
+router.delete('/:id', isAuthenticated, isAdmin, deletePromoCode);
+
+// Admin-only routes for managing promo codes - Legacy complex routes
 router.get('/admin/promo-codes', isAuthenticated, isAdmin, getAllPromoCodes);
 router.get('/admin/promo-codes/stats', isAuthenticated, isAdmin, getPromoCodeStats);
 router.get('/admin/promo-codes/search', isAuthenticated, isAdmin, searchPromoCodes);

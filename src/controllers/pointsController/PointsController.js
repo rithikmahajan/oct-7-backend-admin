@@ -3,6 +3,122 @@ const User = require("../../models/User");
 const PointsSystemConfig = require("../../models/PointsSystemConfig");
 const mongoose = require("mongoose");
 
+// ✅ Get current authenticated user's points information (Frontend API)
+exports.getCurrentUserPoints = async (req, res) => {
+    try {
+        const userId = req.user._id; // Extract userId from authenticated token
+        
+        if (!userId) {
+            return res.status(401).json({
+                success: false,
+                message: "Authentication required",
+                error: "Token missing or invalid"
+            });
+        }
+
+        // Get or create user points record
+        const points = await Points.getOrCreateUserPoints(userId);
+        
+        if (!points) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found",
+                error: "No user found with provided token"
+            });
+        }
+
+        res.status(200).json({
+            success: true,
+            message: "User points retrieved successfully",
+            data: {
+                points: points.balance || 0,
+                userId: userId.toString(),
+                lastUpdated: points.updatedAt || new Date().toISOString()
+            }
+        });
+    } catch (error) {
+        console.error("Error fetching current user points:", error);
+        res.status(500).json({
+            success: false,
+            message: "Server error",
+            error: error.message
+        });
+    }
+};
+
+// ✅ Redeem points for current authenticated user (Frontend API)
+exports.redeemCurrentUserPoints = async (req, res) => {
+    try {
+        const userId = req.user._id; // Extract userId from authenticated token
+        const { points: pointsToRedeem, orderId } = req.body;
+
+        if (!userId) {
+            return res.status(401).json({
+                success: false,
+                message: "Authentication required",
+                error: "Token missing or invalid"
+            });
+        }
+
+        // Validate input
+        if (!pointsToRedeem || typeof pointsToRedeem !== 'number' || pointsToRedeem <= 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid points amount",
+                error: "Points must be a positive number"
+            });
+        }
+
+        // Get user points record
+        const userPoints = await Points.getOrCreateUserPoints(userId);
+        
+        if (!userPoints) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found",
+                error: "No user found with provided token"
+            });
+        }
+
+        // Check if user has sufficient points
+        if (userPoints.balance < pointsToRedeem) {
+            return res.status(400).json({
+                success: false,
+                message: "Insufficient points",
+                error: `User has ${userPoints.balance} points but tried to redeem ${pointsToRedeem}`
+            });
+        }
+
+        // Calculate discount (1 point = $0.10)
+        const discountAmount = pointsToRedeem * 0.10;
+
+        // Process redemption
+        await userPoints.redeemPoints(pointsToRedeem, "Order discount redemption");
+
+        // Generate transaction ID
+        const transactionId = `txn_${Date.now()}_${userId.toString().slice(-6)}`;
+
+        res.status(200).json({
+            success: true,
+            message: "Points redeemed successfully",
+            data: {
+                redeemedPoints: pointsToRedeem,
+                remainingPoints: userPoints.balance - pointsToRedeem,
+                discountAmount: discountAmount,
+                orderId: orderId || null,
+                transactionId: transactionId
+            }
+        });
+    } catch (error) {
+        console.error("Error redeeming user points:", error);
+        res.status(500).json({
+            success: false,
+            message: "Server error",
+            error: error.message
+        });
+    }
+};
+
 // ✅ Get points system configuration
 exports.getSystemConfig = async (req, res) => {
     try {

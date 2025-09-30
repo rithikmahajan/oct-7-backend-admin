@@ -28,25 +28,39 @@ exports.validatePromoCode = async (req, res) => {
       return res.status(400).json({ success: false, message: `Cart total must be at least ₹${promoCode.minOrderValue}` });
     }
 
-    let discount = 0;
+    let discountAmount = 0;
     if (promoCode.discountType === 'percentage') {
-      discount = (cartTotal * promoCode.discountValue) / 100;
+      discountAmount = (cartTotal * promoCode.discountValue) / 100;
+      // Apply max discount cap if set
+      if (promoCode.maxDiscountAmount && discountAmount > promoCode.maxDiscountAmount) {
+        discountAmount = promoCode.maxDiscountAmount;
+      }
     } else if (promoCode.discountType === 'fixed') {
-      discount = promoCode.discountValue;
+      discountAmount = promoCode.discountValue;
     } else if (promoCode.discountType === 'free_shipping') {
-      discount = 0; // Shipping cost handled separately
+      discountAmount = 0; // Shipping cost handled separately
     } else if (promoCode.discountType === 'bogo') {
-      discount = 0; // Discount applied via item quantities
+      discountAmount = 0; // Discount applied via item quantities
     }
+
+    const finalAmount = Math.max(0, cartTotal - discountAmount);
+    const remainingUses = promoCode.maxUses > 0 ? promoCode.maxUses - promoCode.currentUses : null;
 
     res.status(200).json({
       success: true,
       message: 'Promo code is valid',
-      promoCode: {
+      data: {
         code: promoCode.code,
+        isValid: true,
         discountType: promoCode.discountType,
         discountValue: promoCode.discountValue,
-        discount: discount,
+        discountAmount: discountAmount,
+        minOrderValue: promoCode.minOrderValue,
+        maxDiscountAmount: promoCode.maxDiscountAmount,
+        originalAmount: cartTotal,
+        finalAmount: finalAmount,
+        validUntil: promoCode.endDate,
+        remainingUses: remainingUses
       },
     });
   } catch (error) {
@@ -55,23 +69,145 @@ exports.validatePromoCode = async (req, res) => {
   }
 };
 
+// Get Available Promo Codes for Authenticated User
+exports.getAvailablePromoCodesForUser = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const currentDate = new Date();
+
+    // Base query for active and valid promo codes
+    const baseQuery = {
+      isActive: true,
+      startDate: { $lte: currentDate },
+      endDate: { $gte: currentDate },
+      $or: [
+        { maxUses: 0 }, // unlimited uses
+        { $expr: { $lt: ['$currentUses', '$maxUses'] } } // has remaining uses
+      ]
+    };
+
+    // TODO: Add user-specific filtering logic based on user segment
+    // For now, get all available codes (both public and personalized)
+    const promoCodes = await PromoCode.find({
+      ...baseQuery,
+      $or: [
+        { isPublic: true },
+        { isPersonalized: true } // TODO: Add user eligibility logic
+      ]
+    }).sort({ createdAt: -1 });
+
+    // Format response to match frontend expectations
+    const formattedCodes = promoCodes.map(code => ({
+      id: code._id,
+      code: code.code,
+      title: code.title || `${code.discountValue}${code.discountType === 'percentage' ? '%' : '₹'} OFF`,
+      description: code.description || `Get ${code.discountValue}${code.discountType === 'percentage' ? '%' : '₹'} discount on your order`,
+      discountType: code.discountType,
+      discountValue: code.discountValue,
+      minOrderValue: code.minOrderValue,
+      maxDiscountAmount: code.maxDiscountAmount,
+      validFrom: code.startDate,
+      validUntil: code.endDate,
+      usageLimit: code.maxUses,
+      usedCount: code.currentUses,
+      isActive: code.isActive,
+      isPersonalized: code.isPersonalized
+    }));
+
+    res.status(200).json({
+      success: true,
+      message: 'Available promo codes retrieved successfully',
+      data: formattedCodes
+    });
+
+  } catch (error) {
+    console.error('getAvailablePromoCodesForUser error:', error);
+    res.status(500).json({ 
+      success: false, 
+      message: 'Server error', 
+      error: error.message 
+    });
+  }
+};
+
+// Get Public Promo Codes (No Authentication Required)
+exports.getPublicPromoCodes = async (req, res) => {
+  try {
+    const currentDate = new Date();
+
+    // Query for active public promo codes
+    const promoCodes = await PromoCode.find({
+      isActive: true,
+      isPublic: true,
+      startDate: { $lte: currentDate },
+      endDate: { $gte: currentDate },
+      $or: [
+        { maxUses: 0 }, // unlimited uses
+        { $expr: { $lt: ['$currentUses', '$maxUses'] } } // has remaining uses
+      ]
+    }).sort({ createdAt: -1 });
+
+    // Format response to match frontend expectations
+    const formattedCodes = promoCodes.map(code => ({
+      id: code._id,
+      code: code.code,
+      title: code.title || `${code.discountValue}${code.discountType === 'percentage' ? '%' : '₹'} OFF`,
+      description: code.description || `Get ${code.discountValue}${code.discountType === 'percentage' ? '%' : '₹'} discount on your order`,
+      discountType: code.discountType,
+      discountValue: code.discountValue,
+      minOrderValue: code.minOrderValue,
+      maxDiscountAmount: code.maxDiscountAmount,
+      validUntil: code.endDate,
+      isActive: code.isActive,
+      isPersonalized: false
+    }));
+
+    res.status(200).json({
+      success: true,
+      message: 'Public promo codes retrieved successfully',
+      data: formattedCodes
+    });
+
+  } catch (error) {
+    console.error('getPublicPromoCodes error:', error);
+    res.status(500).json({ 
+      success: false, 
+      message: 'Server error', 
+      error: error.message 
+    });
+  }
+};
+
 // Create Promo Code (Admin)
 exports.createPromoCode = async (req, res) => {
   try {
     const {
       code,
+      title,
+      description,
       discountType,
       discountValue,
       minOrderValue,
+      maxDiscountAmount,
       startDate,
       endDate,
       maxUses,
+      perUserLimit,
       isActive,
+      isPublic,
+      isPersonalized,
+      targetUserSegment,
+      categoryIds,
+      productIds
     } = req.body;
 
     if (!code || !discountType || !discountValue || !startDate || !endDate) {
       return res.status(400).json({ success: false, message: 'All required fields must be provided' });
     }
+
+    // Auto-generate title and description if not provided
+    const autoTitle = title || `${discountValue}${discountType === 'percentage' ? '%' : '₹'} OFF`;
+    const autoDescription = description || `Get ${discountValue}${discountType === 'percentage' ? '%' : '₹'} discount on your order`;
 
     if (!['percentage', 'fixed', 'free_shipping', 'bogo'].includes(discountType)) {
       return res.status(400).json({ success: false, message: 'Invalid discount type' });
@@ -84,13 +220,22 @@ exports.createPromoCode = async (req, res) => {
 
     const promoCode = new PromoCode({
       code: code.toUpperCase(),
+      title: autoTitle,
+      description: autoDescription,
       discountType,
       discountValue,
       minOrderValue: minOrderValue || 0,
+      maxDiscountAmount: maxDiscountAmount || null,
       startDate: new Date(startDate),
       endDate: new Date(endDate),
       maxUses: maxUses || 0,
+      perUserLimit: perUserLimit || 1,
       isActive: isActive !== undefined ? isActive : true,
+      isPublic: isPublic !== undefined ? isPublic : true, // Default to public for admin-created codes
+      isPersonalized: isPersonalized !== undefined ? isPersonalized : false,
+      targetUserSegment: targetUserSegment || 'all',
+      categoryIds: categoryIds || [],
+      productIds: productIds || []
     });
 
     await promoCode.save();
