@@ -123,26 +123,67 @@ exports.getWishlist = async (req, res) => {
 // ✅ Remove a specific item from the wishlist (supports both authenticated and guest users)
 exports.removeFromWishlist = async (req, res) => {
     try {
-        const itemId = req.params.itemId;
+        const wishlistItemId = req.params.itemId; // This is the wishlist entry ID, not product ID
         const { sessionId } = req.query;
         const isAuthenticated = req.user && req.user._id;
 
+        // Add debug logging to help diagnose issues
+        console.log("🗑️  DELETE WISHLIST ITEM - Debug Info:", {
+            wishlistItemId,
+            sessionId,
+            isAuthenticated: !!isAuthenticated,
+            userId: isAuthenticated ? req.user._id : null,
+            requestQuery: req.query,
+            requestParams: req.params
+        });
+
         if (isAuthenticated) {
             const userId = req.user._id;
-            // Remove the item from wishlist for the user
-            const wishlistItem = await Wishlist.findOneAndDelete({ user: userId, item: itemId });
+            
+            // Try to find and remove by wishlist entry ID first
+            let wishlistItem = await Wishlist.findOneAndDelete({ 
+                _id: wishlistItemId, 
+                user: userId 
+            });
+            
+            // If not found by wishlist ID, try by product ID (backward compatibility)
             if (!wishlistItem) {
+                console.log("🔄 Trying to find by product ID (backward compatibility):", wishlistItemId);
+                wishlistItem = await Wishlist.findOneAndDelete({ 
+                    user: userId, 
+                    item: wishlistItemId 
+                });
+            }
+            
+            if (!wishlistItem) {
+                console.log("❌ Wishlist item not found for user:", { userId, wishlistItemId });
                 return res.status(404).json(ApiResponse(null, "Item not found in wishlist", false, 404));
             }
 
+            console.log("✅ Wishlist item removed successfully:", wishlistItem._id);
             res.status(200).json(ApiResponse(null, "Item removed from wishlist", true, 200));
         } else if (sessionId) {
-            // Remove the item from guest wishlist
-            const guestWishlistItem = await GuestWishlist.findOneAndDelete({ sessionId, item: itemId });
+            // Try to find and remove by wishlist entry ID first
+            let guestWishlistItem = await GuestWishlist.findOneAndDelete({ 
+                _id: wishlistItemId, 
+                sessionId 
+            });
+            
+            // If not found by wishlist ID, try by product ID (backward compatibility)
             if (!guestWishlistItem) {
+                console.log("🔄 Trying to find guest item by product ID (backward compatibility):", wishlistItemId);
+                guestWishlistItem = await GuestWishlist.findOneAndDelete({ 
+                    sessionId, 
+                    item: wishlistItemId 
+                });
+            }
+            
+            if (!guestWishlistItem) {
+                console.log("❌ Guest wishlist item not found:", { sessionId, wishlistItemId });
                 return res.status(404).json(ApiResponse(null, "Item not found in guest wishlist", false, 404));
             }
 
+            console.log("✅ Guest wishlist item removed successfully:", guestWishlistItem._id);
             res.status(200).json(ApiResponse(null, "Item removed from guest wishlist", true, 200));
         } else {
             return res.status(400).json(ApiResponse(

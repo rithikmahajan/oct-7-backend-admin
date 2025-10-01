@@ -42,6 +42,11 @@ router
   // Retrieves all orders for the authenticated user (with currency conversion)
   .get("/getAllByUser", verifyToken, cartPricingMiddleware, getOrdersByUser)
 
+  // GET /api/orders/delivery-options
+  // Get delivery options and currency info based on user location (PUBLIC - no auth required)
+  // IMPORTANT: This route MUST be before /:orderId to prevent path conflicts
+  .get("/delivery-options", getDeliveryOptionsAndCurrency)
+
   // GET /api/orders/:orderId
   // Retrieves a specific order by ID for the authenticated user (with currency conversion)
   .get("/:orderId", verifyToken, cartPricingMiddleware, getOrderById)
@@ -85,10 +90,6 @@ router
   // POST /api/orders/return
   // Creates a return order with optional image uploads (up to 3 images)
   .post("/return", verifyToken, upload, createReturnOrder)
-
-  // GET /api/orders/delivery-options
-  // Get delivery options and currency info based on user location (PUBLIC - no auth required)
-  .get("/delivery-options", getDeliveryOptionsAndCurrency)
 
   // POST /api/orders/convert-prices
   // Convert prices to user's currency for display

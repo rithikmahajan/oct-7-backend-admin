@@ -6,6 +6,8 @@ const userController = require("../controllers/userController/UserController");
 
 // Import middleware to verify JWT token
 const { verifyToken } = require("../middleware/VerifyToken");
+// Import optional authentication middleware for guest compatibility
+const { optionalVerifyToken } = require("../middleware/OptionalAuth");
 
 // Create a new router instance
 const router = express.Router();
@@ -69,10 +71,10 @@ router.get("/location-preference", verifyToken, userController.getLocationPrefer
 
 /**
  * @route   POST /location-preference
- * @desc    Set user's location preference for currency display (requires authentication)
- * @access  Protected
+ * @desc    Set user's location preference for currency display (works for both guest and authenticated users)
+ * @access  Public/Protected (optional auth)
  */
-router.post("/location-preference", verifyToken, userController.setLocationPreference);
+router.post("/location-preference", optionalVerifyToken, userController.setLocationPreference);
 
 /**
  * @route   GET /location-preference-public

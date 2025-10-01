@@ -116,6 +116,7 @@ app.get('/api/status', (req, res) => {
 // Define API routes and mount the corresponding routers
 app.use("/api/auth", authRouter); // Authentication routes (e.g., login, signup)
 app.use("/api/user", userRoutes); // User management routes (e.g., update user info)
+app.use("/api/users", userRoutes); // Alias for frontend compatibility (/api/users)
 app.use("/api/items", newItemRouter); // Item management routes (e.g., products)
 app.use("/api/products", newItemRouter); // Alias for frontend compatibility
 app.use("/api/categories", CategoryRouter); // Category management routes
@@ -125,6 +126,82 @@ app.use("/api/cart", cartRoutes); // Shopping cart management routes
 app.use("/api/address", addressRoutes); // User address management routes
 app.use("/api/razorpay", razorpayRoutes); // Payment processing routes using Razorpay
 app.use("/api/userProfile", userProfileRoutes); // User profile management routes
+
+// Add specific /api/profile endpoint for frontend compatibility
+const { verifyToken } = require("./src/middleware/VerifyToken");
+const User = require("./src/models/User");
+const UserProfile = require("./src/models/UserProfile");
+const Address = require("./src/models/Address");
+
+app.get("/api/profile", verifyToken, async (req, res) => {
+  try {
+    const userId = req.user._id;
+    
+    // Get user data
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+        data: null,
+        statusCode: 404
+      });
+    }
+    
+    // Get user profile data
+    const userProfile = await UserProfile.findOne({ user: userId });
+    
+    // Get user addresses
+    const addresses = await Address.find({ user: userId });
+    
+    // Format response according to frontend expectations
+    const profileData = {
+      id: user._id,
+      firstName: user.name ? user.name.split(' ')[0] : '',
+      lastName: user.name ? user.name.split(' ').slice(1).join(' ') : '',
+      email: user.email,
+      phone: user.phNo || user.phoneNumber,
+      profileImage: userProfile?.imageUrl || '',
+      membershipTier: user.membershipTier || 'basic',
+      pointsBalance: user.points || 0,
+      isEmailVerified: user.isEmailVerified || false,
+      isPhoneVerified: user.isPhoneVerified || false,
+      preferences: {
+        currency: user.preferredCurrency || 'INR',
+        language: user.language || 'en',
+        notifications: user.notifications !== false
+      },
+      addresses: addresses.map(addr => ({
+        id: addr._id,
+        type: addr.type || 'home',
+        firstName: addr.firstName,
+        lastName: addr.lastName,
+        address: addr.address,
+        city: addr.city,
+        state: addr.state,
+        pinCode: addr.pinCode,
+        phone: addr.phoneNumber,
+        isDefault: addr.isDefault || false
+      }))
+    };
+    
+    res.json({
+      success: true,
+      data: profileData,
+      message: "Profile retrieved successfully"
+    });
+    
+  } catch (error) {
+    console.error('Error retrieving profile:', error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error while retrieving profile.",
+      data: null,
+      statusCode: 500
+    });
+  }
+});
+
 app.use("/api/orders", orderRoutes); // Order management routes
 app.use("/api/admin", adminOrderRoutes); // Admin order management routes
 app.use("/api/privacyPolicy", privacyPolicyRoutes); // Privacy policy routes
@@ -147,6 +224,27 @@ app.use("/api/banners", bannerRoutes); // Mount banner management routes
 app.use("/api/joinus", joinUsRoutes); // Mount join us post management routes
 app.use("/api/item-media", itemMediaRoutes); // Mount item media upload routes
 
+// Global error handler for all /api/* routes - ensures JSON responses instead of HTML
+app.use('/api/*', (req, res, next) => {
+  // If we reach here, no route matched - return 404 JSON instead of HTML
+  res.status(404).json({
+    success: false,
+    message: `API endpoint not found: ${req.method} ${req.originalUrl}`,
+    data: null,
+    statusCode: 404
+  });
+});
+
+// Global error handler for any other errors in API routes
+app.use('/api/*', (err, req, res, next) => {
+  console.error('API Error:', err);
+  res.status(err.status || 500).json({
+    success: false,
+    message: err.message || 'Internal server error',
+    data: null,
+    statusCode: err.status || 500
+  });
+});
 
 // Start the server and listen on port 8080 (standard backend port)
 const PORT = process.env.PORT || 8080;

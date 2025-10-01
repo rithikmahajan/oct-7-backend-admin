@@ -129,49 +129,98 @@ exports.getLocationPreference = async (req, res) => {
     }
 };
 
-// ✅ Set user's location preference for currency display
+// ✅ Set user's location preference for currency display (works for both authenticated and guest users)
 exports.setLocationPreference = async (req, res) => {
     try {
-        const userId = req.user._id;
+        const userId = req.user?._id; // Optional - user may not be authenticated
         const { countryCode, currency } = req.body;
+        
+        console.log(`🌍 Location preference request - User: ${userId ? 'authenticated' : 'guest'}, Country: ${countryCode}, Currency: ${currency}`);
         
         // Validate input
         if (!countryCode || !currency) {
+            console.log('❌ Missing required fields:', { countryCode: !!countryCode, currency: !!currency });
             return res.status(400).json({
                 success: false,
-                error: 'countryCode and currency are required'
+                error: 'countryCode and currency are required',
+                received: { countryCode: countryCode || 'missing', currency: currency || 'missing' }
             });
         }
         
-        // Validate currency values
-        const validCurrencies = ['INR', 'USD'];
-        const validCountries = ['IN', 'US', 'GB', 'CA', 'AU'];
+        // Validate currency values - expanded to support international markets
+        const validCurrencies = [
+            'INR', 'USD', 'EUR', 'GBP', 'CAD', 'AUD', 'SGD', 'AED', 'SAR', 
+            'JPY', 'CNY', 'HKD', 'THB', 'MYR', 'KRW', 'CHF', 'SEK', 'NOK', 
+            'DKK', 'PLN', 'CZK', 'HUF', 'BGN', 'RON', 'HRK', 'RUB', 'BRL',
+            'MXN', 'CLP', 'COP', 'PEN', 'UYU', 'ZAR', 'EGP', 'MAD', 'TND',
+            'NGN', 'GHS', 'KES', 'UGX', 'TZS', 'ZMW', 'BWP', 'MUR', 'SCR'
+        ];
         
-        if (!validCurrencies.includes(currency) || !validCountries.includes(countryCode)) {
+        const validCountries = [
+            // Major markets
+            'IN', 'US', 'GB', 'CA', 'AU', 'SG', 'AE', 'SA', 'FR', 'DE', 'IT', 'ES', 'NL', 'BE',
+            // European markets  
+            'AT', 'CH', 'SE', 'NO', 'DK', 'FI', 'PL', 'CZ', 'HU', 'BG', 'RO', 'HR', 'GR', 'PT',
+            // Asian markets
+            'JP', 'CN', 'HK', 'TH', 'MY', 'KR', 'ID', 'PH', 'VN', 'BD', 'PK', 'LK', 'MM', 'KH',
+            // Middle East & Africa
+            'EG', 'MA', 'TN', 'NG', 'GH', 'KE', 'UG', 'TZ', 'ZM', 'BW', 'MU', 'SC', 'ZA', 'IL',
+            // Americas
+            'BR', 'MX', 'CL', 'CO', 'PE', 'UY', 'AR', 'EC', 'BO', 'PY', 'CR', 'PA', 'GT', 'HN'
+        ];
+        
+        // Validate input format (basic validation for country/currency codes)
+        if (typeof countryCode !== 'string' || countryCode.length !== 2 || 
+            typeof currency !== 'string' || currency.length !== 3) {
             return res.status(400).json({
                 success: false,
-                error: 'Invalid countryCode or currency'
+                error: 'Invalid format: countryCode must be 2 characters, currency must be 3 characters'
             });
         }
         
-        // Update user preference
-        await User.findByIdAndUpdate(userId, {
-            preferredCountry: countryCode,
-            preferredCurrency: currency,
-            locationUpdatedAt: new Date()
-        });
+        // Convert to uppercase for consistency
+        const normalizedCountryCode = countryCode.toUpperCase();
+        const normalizedCurrency = currency.toUpperCase();
         
+        if (!validCurrencies.includes(normalizedCurrency) || !validCountries.includes(normalizedCountryCode)) {
+            console.log(`❌ Unsupported combination: ${normalizedCountryCode}/${normalizedCurrency}`);
+            return res.status(400).json({
+                success: false,
+                error: `Unsupported location: ${normalizedCountryCode} or currency: ${normalizedCurrency}. Please contact support for expansion.`,
+                supportedCurrencies: validCurrencies.slice(0, 10), // Show first 10 as examples
+                supportedCountries: validCountries.slice(0, 10)    // Show first 10 as examples
+            });
+        }
+        
+        // If user is authenticated, update their preference in database
+        if (userId) {
+            try {
+                await User.findByIdAndUpdate(userId, {
+                    preferredCountry: normalizedCountryCode,
+                    preferredCurrency: normalizedCurrency,
+                    locationUpdatedAt: new Date()
+                });
+            } catch (dbError) {
+                console.log('Database update failed for authenticated user:', dbError.message);
+                // Continue - we'll still return success for guest users
+            }
+        }
+        
+        // Return success for both authenticated and guest users
+        console.log(`✅ Location preference updated: ${normalizedCountryCode}/${normalizedCurrency} for ${userId ? 'authenticated' : 'guest'} user`);
         res.json({
             success: true,
             message: 'Location preference updated successfully',
             data: {
-                countryCode,
-                currency,
+                countryCode: normalizedCountryCode,
+                currency: normalizedCurrency,
+                userType: userId ? 'authenticated' : 'guest',
                 updatedAt: new Date()
             }
         });
     } catch (error) {
-        console.error('Error setting location preference:', error);
+        console.error('❌ Error setting location preference:', error);
+        // CRITICAL: Always return JSON, never HTML error page
         res.status(500).json({ 
             success: false, 
             error: 'Failed to set location preference',

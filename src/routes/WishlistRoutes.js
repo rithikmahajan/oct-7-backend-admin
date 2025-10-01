@@ -27,8 +27,9 @@ wishlistRouter.get("/", optionalVerifyToken, wishlistController.getWishlist);
 
 /**
  * @route   DELETE /remove/:itemId
- * @desc    Remove a specific item from the wishlist by item ID (supports both authenticated and guest users)
+ * @desc    Remove a specific item from the wishlist by wishlist entry ID (supports both authenticated and guest users)
  * @access  Optional Auth (User can be authenticated or provide sessionId)
+ * @note    itemId parameter accepts either wishlist entry ID (_id) or product ID (item) for backward compatibility
  */
 wishlistRouter.delete("/remove/:itemId", optionalVerifyToken, wishlistController.removeFromWishlist);
 
