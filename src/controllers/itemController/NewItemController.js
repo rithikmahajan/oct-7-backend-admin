@@ -714,6 +714,120 @@ const updateItemCategoryAssignment = async (req, res) => {
   }
 };
 
+// Search products for frontend - matches expected API format
+const searchProducts = async (req, res) => {
+  try {
+    const { query } = req.query;
+    
+    // Validate search query
+    if (!query || query.trim().length === 0) {
+      return res.status(400).json(
+        ApiResponse([], "Search query is required", false, 400)
+      );
+    }
+
+    console.log('🔍 Search request received:', { query });
+
+    // Build comprehensive search filter
+    const searchFilter = {
+      status: 'live', // Only return live products for frontend search
+      $or: [
+        { productName: { $regex: query.trim(), $options: 'i' } },
+        { description: { $regex: query.trim(), $options: 'i' } },
+        { brand: { $regex: query.trim(), $options: 'i' } },
+        { tags: { $in: [new RegExp(query.trim(), 'i')] } },
+        // Search within sizes for size names, SKUs, etc.
+        { 'sizes.size': { $regex: query.trim(), $options: 'i' } },
+        { 'sizes.sku': { $regex: query.trim(), $options: 'i' } },
+        // Search within filter values (colors, materials, etc.)
+        { 'sizes.filters.value': { $regex: query.trim(), $options: 'i' } }
+      ]
+    };
+
+    // Get search results with population
+    const items = await Item.find(searchFilter)
+      .populate('categoryId')
+      .populate('subCategoryId')
+      .limit(50) // Reasonable limit for search results
+      .sort({ createdAt: -1 }); // Latest first
+
+    console.log('🔍 Search found items:', items.length);
+
+    // Transform items to match frontend expectations
+    const transformedProducts = items.map(item => {
+      // Get the first available size for pricing
+      const firstSize = item.sizes && item.sizes.length > 0 ? item.sizes[0] : null;
+      const price = firstSize?.regularPrice || firstSize?.salePrice || item.price || 0;
+      const salePrice = firstSize?.salePrice;
+      const originalPrice = firstSize?.regularPrice;
+      
+      // Calculate discount if both prices exist
+      let discount = null;
+      if (originalPrice && salePrice && originalPrice > salePrice) {
+        discount = Math.round(((originalPrice - salePrice) / originalPrice) * 100) + '%';
+      }
+
+      // Get category name
+      const categoryName = item.categoryId?.name || item.categoryId?.categoryName || '';
+      
+      // Extract image URL from various possible formats
+      const extractImageUrl = (imageItem) => {
+        if (typeof imageItem === 'string') return imageItem;
+        if (imageItem && typeof imageItem === 'object') {
+          return imageItem.url || imageItem.src || imageItem.imageUrl || '';
+        }
+        return '';
+      };
+
+      // Get primary image URL
+      let primaryImage = '';
+      if (item.imageUrls && item.imageUrls.length > 0) {
+        primaryImage = extractImageUrl(item.imageUrls[0]);
+      } else if (item.images && item.images.length > 0) {
+        primaryImage = extractImageUrl(item.images[0]);
+      }
+
+      // Process all images to ensure they're strings
+      const processedImages = [];
+      if (item.imageUrls) {
+        processedImages.push(...item.imageUrls.map(extractImageUrl));
+      } else if (item.images) {
+        processedImages.push(...item.images.map(extractImageUrl));
+      }
+      
+      return {
+        id: item._id.toString(),
+        name: item.productName || item.name || '',
+        subtitle: item.description || '',
+        price: price ? `US$${price}` : 'US$0',
+        originalPrice: originalPrice && originalPrice !== price ? `US$${originalPrice}` : undefined,
+        discount: discount || undefined,
+        brand: item.brand || 'Yoraa',
+        category: categoryName,
+        image: primaryImage,
+        images: processedImages.filter(url => url && url.trim().length > 0),
+        inStock: item.sizes ? item.sizes.some(size => size.stock > 0) : true,
+        // Additional fields that might be useful
+        rating: item.averageRating || undefined,
+        reviewCount: item.totalReviews || undefined
+      };
+    });
+
+    console.log('🔍 Transformed products:', transformedProducts.length);
+
+    // Return in the format expected by frontend
+    res.status(200).json({
+      data: transformedProducts
+    });
+
+  } catch (error) {
+    console.error('❌ Search API error:', error);
+    res.status(500).json(
+      ApiResponse([], "Search failed", false, 500, error.message)
+    );
+  }
+};
+
 module.exports = {
   createBasicProduct,
   updateDraftConfiguration,
@@ -725,5 +839,6 @@ module.exports = {
   deleteItem,
   getItemsBySubCategory,
   getLatestItemsBySubCategory,
-  updateItemCategoryAssignment
+  updateItemCategoryAssignment,
+  searchProducts
 };

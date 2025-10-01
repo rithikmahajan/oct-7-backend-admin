@@ -4,6 +4,12 @@ const newItemController = require("../controllers/itemController/NewItemControll
 const recommendationController = require("../controllers/itemController/RecommendationController");
 const { locationBasedPricingMiddleware } = require("../middleware/locationPricingMiddleware");
 
+// Search products endpoint - must be before other routes to avoid conflicts
+router.get("/search", (req, res) => {
+  console.log("🔍 Search route hit with query:", req.query.query);
+  newItemController.searchProducts(req, res);
+});
+
 // Phase 1: Create basic product
 router.post("/basic-product", (req, res) => {
   console.log("Basic product route hit");
