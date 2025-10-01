@@ -617,8 +617,6 @@ const Orders = () => {
   } = useOrderManagement();
 
   // Local state
-  const [showOrderDetails, setShowOrderDetails] = useState(false);
-  const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [showReturnWindow, setShowReturnWindow] = useState(false);
   const [showExchangeWindow, setShowExchangeWindow] = useState(false);
   const [showBulkActions, setShowBulkActions] = useState(false);
@@ -657,10 +655,9 @@ const Orders = () => {
 
   // Handle order actions
   const handleViewDetails = useCallback((orderId) => {
-    setSelectedOrderId(orderId);
-    setShowOrderDetails(true);
-    api.fetchOrderDetails(orderId);
-  }, [api]);
+    // Navigate to the dedicated OrderDetails page
+    navigate(`/order-details/${orderId}`);
+  }, [navigate]);
 
   const handleAcceptOrder = useCallback(async (orderId) => {
     try {
@@ -750,9 +747,7 @@ const Orders = () => {
     return helpers.getFilteredOrders();
   }, [helpers]);
 
-  if (showOrderDetails && selectedOrderId) {
-    return <OrderDetails orderId={selectedOrderId} onBack={() => setShowOrderDetails(false)} />;
-  }
+  // OrderDetails navigation is now handled by router - removed inline rendering
 
   if (showReturnWindow) {
     return <ReturnOrders onBack={() => setShowReturnWindow(false)} />;

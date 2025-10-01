@@ -3,32 +3,38 @@ const express = require("express"); // Express framework for routing
 const cartController = require("../controllers/cartController/CartController"); // Controller for cart-related logic
 const cartRoutes = express.Router(); // Initialize an Express router instance
 const { verifyToken } = require("../middleware/VerifyToken"); // Middleware to verify JWT tokens
+const { optionalVerifyToken } = require("../middleware/OptionalAuth"); // Optional auth for guest users
+const { cartPricingMiddleware } = require("../middleware/locationPricingMiddleware"); // Location-based pricing middleware
 
-// Define cart-related API endpoints, all protected by JWT verification
+// Define cart-related API endpoints, supports both authenticated and guest users
 cartRoutes
   // POST /api/cart/
-  // Adds an item to the authenticated user's cart
-  .post("/", verifyToken, cartController.create)
+  // Adds an item to cart (supports both authenticated users and guests with sessionId)
+  .post("/", optionalVerifyToken, cartController.create)
 
   // GET /api/cart/user
-  // Retrieves the cart for the authenticated user
-  .get("/user", verifyToken, cartController.getByUserId)
+  // Retrieves the cart (supports both authenticated users and guests with sessionId)
+  .get("/user", optionalVerifyToken, cartPricingMiddleware, cartController.getByUserId)
 
   // PATCH /api/cart/:id
-  // Updates a specific cart item (e.g., quantity) by its ID for the authenticated user
+  // Updates a specific cart item (e.g., quantity) by its ID for authenticated users only
   .patch("/:id", verifyToken, cartController.updateById)
 
   // DELETE /api/cart/:id
-  // Deletes a specific cart item by its ID for the authenticated user
+  // Deletes a specific cart item by its ID for authenticated users only  
   .delete("/:id", verifyToken, cartController.deleteById)
 
-  // DELETE /api/cart/user/delete
-  // Clears the entire cart for the authenticated user
-  .delete("/user/delete", verifyToken, cartController.deleteByUserId)
+  // DELETE /api/cart/clear
+  // Clears the entire cart (supports both authenticated users and guests)
+  .delete("/clear", optionalVerifyToken, cartController.clearCart)
 
   // DELETE /api/cart/item/:itemId
-  // Deletes a cart item by the associated item ID for the authenticated user
-  .delete("/item/:itemId", verifyToken, cartController.deleteByItemId);
+  // Deletes a cart item by the associated item ID (supports both authenticated and guest users)
+  .delete("/item/:itemId", optionalVerifyToken, cartController.deleteByItemId)
+
+  // POST /api/cart/transfer
+  // Transfers guest cart to authenticated user after login/signup
+  .post("/transfer", verifyToken, cartController.transferGuestCart);
 
 // Export the router for use in the main Express app
 module.exports = cartRoutes;

@@ -148,11 +148,14 @@ app.use("/api/joinus", joinUsRoutes); // Mount join us post management routes
 app.use("/api/item-media", itemMediaRoutes); // Mount item media upload routes
 
 
-// Start the server and listen on port 8080
+// Start the server and listen on port 8080 (standard backend port)
 const PORT = process.env.PORT || 8080;
 const HOST = '0.0.0.0'; // Listen on all interfaces to allow external connections
 
 app.listen(PORT, HOST, () => {
-    console.log(`Server is running on http://${HOST}:${PORT}`);
-    console.log(`Access via IP: http://192.168.1.65:${PORT}`);
+    console.log(`🚀 Yoraa Backend Server LIVE on http://${HOST}:${PORT}`);
+    console.log(`🌐 Frontend Access: http://localhost:${PORT}`);
+    console.log(`📱 Network Access: http://192.168.1.65:${PORT}`);
+    console.log(`✅ All APIs Ready: Shiprocket + Authentication + E-commerce`);
+    console.log(`🔐 Auth Modes: Guest Users + Authenticated Users`);
 });

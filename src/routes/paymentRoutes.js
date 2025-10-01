@@ -9,14 +9,18 @@ const paymentController = require("../controllers/paymentController/paymentContr
 
 // Import middleware to verify JWT token for protected routes
 const { verifyToken } = require("../middleware/VerifyToken");
+const { requireAuthForCheckout, validateCheckoutRequirements } = require("../middleware/OptionalAuth");
+
+// 🔐 STRICT AUTHENTICATION REQUIRED FOR ALL PAYMENT OPERATIONS
+// Only authenticated users can initiate, verify, and manage payments
 
 // Route to create a payment order
-// Protected by verifyToken middleware to ensure only authenticated users can access it
-router.post("/create-order", verifyToken, paymentController.createOrder);
+// MANDATORY: Authentication + valid email + valid delivery phone number
+router.post("/create-order", requireAuthForCheckout, validateCheckoutRequirements, paymentController.createOrder);
 
 // Route to verify payment after the transaction is completed
-// No token verification here — ensure this endpoint is secured appropriately (e.g., webhook verification)
-router.post("/verify-payment", paymentController.verifyPayment);
+// MANDATORY: Authentication required to verify payments for security
+router.post("/verify-payment", requireAuthForCheckout, paymentController.verifyPayment);
 
 // 📊 Route to get shipping status (for frontend polling)
 // Protected by verifyToken to ensure only authenticated users can check their order status

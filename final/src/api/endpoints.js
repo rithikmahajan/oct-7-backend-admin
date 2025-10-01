@@ -19,6 +19,10 @@ export const userAPI = {
   updateProfile: (userData) => API.put('/user/profile', userData),
   deleteAccount: () => API.delete('/user/profile'),
   getUserById: (userId) => API.get(`/user/${userId}`),
+  
+  // Location preference management
+  getLocationPreference: () => API.get('/users/location-preference'),
+  setLocationPreference: (data) => API.post('/users/location-preference', data),
 };
 
 // Firebase Admin API endpoints
@@ -275,6 +279,10 @@ export const orderAPI = {
   updateOrderStatus: (orderId, status) => API.put(`/orders/${orderId}/status`, { status }),
   cancelOrder: (orderId) => API.put(`/orders/${orderId}/cancel`),
   getUserOrders: () => API.get('/orders/user'),
+  
+  // Currency and delivery options
+  getDeliveryOptions: (params = {}) => API.get('/orders/delivery-options', { params }),
+  convertPrices: (data) => API.post('/orders/convert-prices', data),
 };
 
 // Admin Order Management API endpoints

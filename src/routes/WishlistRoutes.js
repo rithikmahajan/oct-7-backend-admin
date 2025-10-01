@@ -6,37 +6,45 @@ const wishlistController = require("../controllers/wishlistController/WishlistCo
 
 // Import middleware to verify JWT token (for authentication)
 const { verifyToken } = require("../middleware/VerifyToken");
+const { optionalVerifyToken } = require("../middleware/OptionalAuth"); // Optional auth for guest users
 
 // Initialize a new Express router
 const wishlistRouter = express.Router();
 
 /**
  * @route   POST /add
- * @desc    Add an item to the user's wishlist
- * @access  Protected (User must be authenticated)
+ * @desc    Add an item to the wishlist (supports both authenticated users and guests)
+ * @access  Optional Auth (User can be authenticated or provide sessionId)
  */
-wishlistRouter.post("/add", verifyToken, wishlistController.addToWishlist);
+wishlistRouter.post("/add", optionalVerifyToken, wishlistController.addToWishlist);
 
 /**
  * @route   GET /
- * @desc    Retrieve the authenticated user's wishlist
- * @access  Protected
+ * @desc    Retrieve the wishlist (supports both authenticated users and guests)
+ * @access  Optional Auth (User can be authenticated or provide sessionId)
  */
-wishlistRouter.get("/", verifyToken, wishlistController.getWishlist);
+wishlistRouter.get("/", optionalVerifyToken, wishlistController.getWishlist);
 
 /**
  * @route   DELETE /remove/:itemId
- * @desc    Remove a specific item from the wishlist by item ID
- * @access  Protected
+ * @desc    Remove a specific item from the wishlist by item ID (supports both authenticated and guest users)
+ * @access  Optional Auth (User can be authenticated or provide sessionId)
  */
-wishlistRouter.delete("/remove/:itemId", verifyToken, wishlistController.removeFromWishlist);
+wishlistRouter.delete("/remove/:itemId", optionalVerifyToken, wishlistController.removeFromWishlist);
 
 /**
  * @route   DELETE /clear
- * @desc    Clear the entire wishlist for the authenticated user
- * @access  Protected
+ * @desc    Clear the entire wishlist (supports both authenticated and guest users)
+ * @access  Optional Auth (User can be authenticated or provide sessionId)
  */
-wishlistRouter.delete("/clear", verifyToken, wishlistController.clearWishlist);
+wishlistRouter.delete("/clear", optionalVerifyToken, wishlistController.clearWishlist);
+
+/**
+ * @route   POST /transfer
+ * @desc    Transfer guest wishlist to authenticated user after login/signup
+ * @access  Protected (User must be authenticated)
+ */
+wishlistRouter.post("/transfer", verifyToken, wishlistController.transferGuestWishlist);
 
 // Export the router to be used in the main application
 module.exports = wishlistRouter;

@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const newItemController = require("../controllers/itemController/NewItemController");
 const recommendationController = require("../controllers/itemController/RecommendationController");
+const { locationBasedPricingMiddleware } = require("../middleware/locationPricingMiddleware");
 
 // Phase 1: Create basic product
 router.post("/basic-product", (req, res) => {
@@ -24,13 +25,13 @@ router.get("/status/:status", (req, res) => {
   newItemController.getProductsByStatus(req, res);
 });
 
-// Get items by subcategory
-router.get("/subcategory/:subCategoryId", (req, res) => {
+// Get items by subcategory (with location-based pricing)
+router.get("/subcategory/:subCategoryId", locationBasedPricingMiddleware, (req, res) => {
   newItemController.getItemsBySubCategory(req, res);
 });
 
-// Get latest items by subcategory
-router.get("/latest-items/:subCategoryId", (req, res) => {
+// Get latest items by subcategory (with location-based pricing)
+router.get("/latest-items/:subCategoryId", locationBasedPricingMiddleware, (req, res) => {
   newItemController.getLatestItemsBySubCategory(req, res);
 });
 
@@ -39,9 +40,9 @@ router.put("/:itemId/category-assignment", (req, res) => {
   newItemController.updateItemCategoryAssignment(req, res);
 });
 
-// Standard CRUD operations
-router.get("/", newItemController.getAllItems);
-router.get("/:itemId", newItemController.getItemById);
+// Standard CRUD operations (with location-based pricing for GET requests)
+router.get("/", locationBasedPricingMiddleware, newItemController.getAllItems);
+router.get("/:itemId", locationBasedPricingMiddleware, newItemController.getItemById);
 router.put("/:itemId", newItemController.updateItem);
 router.delete("/:itemId", newItemController.deleteItem);
 

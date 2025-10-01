@@ -6,6 +6,20 @@ const Item = require("../../models/Item");
 const PromoCode = require("../../models/PromoCodes");
 // Note: ItemDetails functionality is now merged into Item model
 
+// Import currency and delivery utilities
+const { 
+  getCurrencyByCountry, 
+  convertPrice, 
+  formatPriceWithCurrency,
+  convertPricesInBulk 
+} = require("../../utils/currencyUtils");
+const { 
+  getDeliveryOptionsByCountry, 
+  calculateShippingCost, 
+  checkFreeDeliveryEligibility,
+  isIndianLocation 
+} = require("../../utils/deliveryUtils");
+
 // Load Razorpay credentials from environment variables
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || "rzp_live_VRU7ggfYLI7DWV";
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || "giunOIOED3FhjWxW2dZ2peNe";
@@ -16,51 +30,139 @@ const razorpay = new Razorpay({
 });
 
 const SHIPROCKET_API_BASE = "https://apiv2.shiprocket.in/v1/external";
-const SHIPROCKET_EMAIL = "support@yoraa.in";
+const SHIPROCKET_EMAIL = "contact@yoraa.in";
 const SHIPROCKET_PASSWORD = "R@2727thik";
+
+// Enhanced Shiprocket token management with caching
+let shiprocketToken = null;
+let tokenExpiryTime = null;
 
 async function getShiprocketToken() {
   try {
+    // Check if we have a valid cached token
+    if (shiprocketToken && tokenExpiryTime && new Date() < tokenExpiryTime) {
+      return shiprocketToken;
+    }
+
+    console.log('Refreshing Shiprocket token...');
     const response = await fetch(`${SHIPROCKET_API_BASE}/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: SHIPROCKET_EMAIL, password: SHIPROCKET_PASSWORD }),
+      body: JSON.stringify({ 
+        email: SHIPROCKET_EMAIL, 
+        password: SHIPROCKET_PASSWORD 
+      }),
     });
+
     const data = await response.json();
-    if (!response.ok) throw new Error(data.message || "Authentication failed");
-    return data.token;
+    
+    if (!response.ok) {
+      throw new Error(data.message || `Authentication failed: ${response.status}`);
+    }
+
+    if (!data.token) {
+      throw new Error('No token received from Shiprocket');
+    }
+
+    // Cache the token (typically valid for 10 days, we'll refresh after 8 days)
+    shiprocketToken = data.token;
+    tokenExpiryTime = new Date(Date.now() + (8 * 24 * 60 * 60 * 1000)); // 8 days
+    
+    console.log('Shiprocket token refreshed successfully');
+    return shiprocketToken;
   } catch (error) {
-    console.error("Shiprocket Auth Error:", error);
-    throw new Error("Failed to authenticate with Shiprocket");
+    console.error("Shiprocket Auth Error:", error.message);
+    // Clear cached token on error
+    shiprocketToken = null;
+    tokenExpiryTime = null;
+    throw new Error(`Failed to authenticate with Shiprocket: ${error.message}`);
   }
 }
 
-async function checkCourierServiceability(token, pickupPincode, deliveryPincode) {
+// Enhanced Shiprocket API request with retry logic
+async function makeShiprocketRequest(url, options = {}) {
+  let retryCount = 0;
+  const maxRetries = 2;
+
+  while (retryCount <= maxRetries) {
+    try {
+      const token = await getShiprocketToken();
+      
+      const response = await fetch(url, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+          ...options.headers
+        }
+      });
+
+      // If unauthorized, clear token and retry once
+      if (response.status === 401 && retryCount < maxRetries) {
+        console.log('Shiprocket token expired, refreshing...');
+        shiprocketToken = null;
+        tokenExpiryTime = null;
+        retryCount++;
+        continue;
+      }
+
+      return response;
+    } catch (error) {
+      retryCount++;
+      if (retryCount > maxRetries) {
+        throw error;
+      }
+      console.log(`Shiprocket request failed, retry ${retryCount}:`, error.message);
+      // Wait a bit before retry
+      await new Promise(resolve => setTimeout(resolve, 1000 * retryCount));
+    }
+  }
+}
+
+async function checkCourierServiceability(token, pickupPincode, deliveryPincode, weight = 0.5) {
   try {
-    const serviceabilityResponse = await fetch(`${SHIPROCKET_API_BASE}/courier/serviceability`, {
+    const serviceabilityResponse = await makeShiprocketRequest(`${SHIPROCKET_API_BASE}/courier/serviceability`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
       body: JSON.stringify({
         pickup_postcode: pickupPincode,
         delivery_postcode: deliveryPincode,
-        weight: 0.5,
+        weight: parseFloat(weight) || 0.5,
         cod: 0,
       }),
     });
 
+    if (!serviceabilityResponse.ok) {
+      const errorData = await serviceabilityResponse.json();
+      console.log("Shiprocket serviceability error:", errorData);
+      return { 
+        success: false, 
+        message: errorData.message || "Serviceability check failed",
+        statusCode: serviceabilityResponse.status
+      };
+    }
+
     const serviceabilityData = await serviceabilityResponse.json();
     console.log("Courier Serviceability Response:", JSON.stringify(serviceabilityData, null, 2));
-    if (serviceabilityResponse.status === 200 && serviceabilityData.data.available_courier_companies.length > 0) {
-      return { success: true, couriers: serviceabilityData.data.available_courier_companies };
+    
+    if (serviceabilityData.data?.available_courier_companies?.length > 0) {
+      return { 
+        success: true, 
+        couriers: serviceabilityData.data.available_courier_companies 
+      };
     } else {
-      return { success: false, message: "No courier available for this route" };
+      return { 
+        success: false, 
+        message: "No courier available for this route",
+        data: serviceabilityData
+      };
     }
   } catch (error) {
-    console.error("Error checking courier serviceability:", error);
-    return { success: false, message: "Error checking courier serviceability", error: error.message };
+    console.error("Error checking courier serviceability:", error.message);
+    return { 
+      success: false, 
+      message: "Error checking courier serviceability", 
+      error: error.message 
+    };
   }
 }
 
@@ -141,13 +243,14 @@ async function generateAWBWithCourier(shipmentId, token) {
 // Create Order
 exports.createOrder = async (req, res) => {
   try {
-    const { amount, cart, staticAddress, promoCode } = req.body;
+    const { amount, cart, staticAddress, promoCode, deliveryOption } = req.body;
     const userId = req.user._id;
 
     console.log("amount:", amount);
     console.log("cart:", cart);
     console.log("address:", staticAddress);
     console.log("promoCode:", promoCode);
+    console.log("deliveryOption:", deliveryOption);
     console.log("userId:", userId);
 
     // Validate cart data
@@ -183,15 +286,57 @@ exports.createOrder = async (req, res) => {
       }
     }
 
-    // Calculate original cart total
+    // Determine user's location and currency
+    const userCountry = staticAddress?.country || 'India';
+    const userCurrency = getCurrencyByCountry(userCountry);
+    const isIndia = isIndianLocation(userCountry);
+    
+    console.log("User location:", { userCountry, userCurrency, isIndia });
+
+    // Calculate original cart total (prices stored in INR)
     let cartTotal = 0;
     for (const cartItem of cart) {
       const item = existingItems.find(i => i._id.toString() === cartItem.itemId);
       cartTotal += item.price * cartItem.quantity;
     }
 
-    // Assume shipping cost (adjust based on your logic)
-    const shippingCost = cartTotal > 500 ? 0 : 50; // Example: Free shipping above ₹500
+    // Convert cart total to user currency if needed
+    let displayCartTotal = cartTotal;
+    if (userCurrency !== 'INR') {
+      displayCartTotal = await convertPrice(cartTotal, userCurrency);
+    }
+
+    // Calculate shipping cost based on location and delivery option
+    let shippingCost = 0;
+    let selectedDeliveryOption = null;
+
+    if (deliveryOption) {
+      try {
+        const shippingResult = calculateShippingCost(
+          deliveryOption, 
+          userCountry, 
+          cartTotal, 
+          1 // Default weight - should be calculated from items
+        );
+        shippingCost = shippingResult.cost;
+        selectedDeliveryOption = shippingResult.option;
+        
+        // Convert shipping cost to INR if order currency is USD
+        if (shippingResult.currency === 'USD' && userCurrency === 'USD') {
+          // Convert USD shipping cost to INR for storage
+          shippingCost = shippingCost / 0.012; // Approximate USD to INR conversion
+        }
+        
+        console.log("Shipping calculation:", shippingResult);
+      } catch (error) {
+        console.error("Error calculating shipping:", error);
+        return res.status(400).json({ error: error.message });
+      }
+    } else {
+      // Use legacy shipping logic for backward compatibility
+      shippingCost = cartTotal > 500 ? 0 : 50;
+    }
+
     let totalAmount = cartTotal + shippingCost;
 
     // Validate and apply promo code
@@ -1090,6 +1235,106 @@ exports.getOrdersByUser = async (req, res) => {
   } catch (error) {
     console.error("Error fetching orders:", error);
     res.status(500).json({ success: false, message: "Internal Server Error" });
+  }
+};
+
+// Get Order By ID for User
+exports.getOrderById = async (req, res) => {
+  console.log("Fetching order by ID...");
+
+  try {
+    const { orderId } = req.params;
+    const userId = req.user._id;
+
+    console.log("Order ID:", orderId);
+    console.log("User ID:", userId);
+
+    // Validate orderId
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({ 
+        success: false, 
+        message: "Invalid order ID format" 
+      });
+    }
+
+    // Find the order and ensure it belongs to the requesting user
+    const order = await Order.findOne({
+      _id: orderId,
+      user: userId
+    })
+      .populate("user", "firstName lastName email phoneNumber")
+      .populate("items", "name price imageUrl description")
+      .populate("item_quantities.item_id", "name price image")
+      .lean();
+
+    if (!order) {
+      return res.status(404).json({ 
+        success: false, 
+        message: "Order not found or access denied" 
+      });
+    }
+
+    // Apply currency conversion if middleware has set currency info
+    if (req.userCurrency && req.userLocation) {
+      try {
+        // Convert order total
+        if (order.total_amount) {
+          order.total_amount = convertPrice(
+            order.total_amount, 
+            'INR', 
+            req.userCurrency.code
+          );
+        }
+
+        // Convert item prices
+        if (order.cart && Array.isArray(order.cart)) {
+          order.cart = order.cart.map(cartItem => {
+            if (cartItem.price) {
+              cartItem.price = convertPrice(
+                cartItem.price, 
+                'INR', 
+                req.userCurrency.code
+              );
+            }
+            return cartItem;
+          });
+        }
+
+        // Convert item_quantities prices
+        if (order.item_quantities && Array.isArray(order.item_quantities)) {
+          order.item_quantities = order.item_quantities.map(item => {
+            if (item.item_id && item.item_id.price) {
+              item.item_id.price = convertPrice(
+                item.item_id.price, 
+                'INR', 
+                req.userCurrency.code
+              );
+            }
+            return item;
+          });
+        }
+
+        // Add currency info to response
+        order.currency = req.userCurrency;
+        order.deliveryOptions = req.deliveryOptions;
+      } catch (conversionError) {
+        console.warn("Currency conversion failed for order:", conversionError);
+      }
+    }
+
+    console.log("Order retrieved successfully:", orderId);
+
+    res.status(200).json({
+      success: true,
+      order
+    });
+  } catch (error) {
+    console.error("Error fetching order by ID:", error);
+    res.status(500).json({ 
+      success: false, 
+      message: "Internal Server Error",
+      error: error.message
+    });
   }
 };
 
@@ -2348,3 +2593,667 @@ exports.adminBulkUpdateOrders = async (req, res) => {
     });
   }
 };
+
+// Get delivery options and currency info based on user location
+exports.getDeliveryOptionsAndCurrency = async (req, res) => {
+  try {
+    const userId = req.user?._id; // Optional - user may not be authenticated
+    const { location, currency, country: queryCountry, cartTotal, cartWeight } = req.query;
+    
+    // Support both 'location' and 'country' query parameters for flexibility
+    let userCountry = location || queryCountry || 'India';
+    
+    // Try to get country from user's address if not provided and user is authenticated
+    if (!userCountry && userId) {
+      try {
+        const Address = require("../../models/Address");
+        const userAddress = await Address.findOne({ userId: userId }).sort({ createdAt: -1 });
+        if (userAddress && userAddress.country) {
+          userCountry = userAddress.country;
+        }
+      } catch (addressError) {
+        console.log('Could not fetch user address (user may not be authenticated):', addressError.message);
+        // Continue with default country
+      }
+    }
+    
+    const userCurrency = getCurrencyByCountry(userCountry);
+    const isIndia = isIndianLocation(userCountry);
+    
+    // Get available delivery options
+    const deliveryOptions = getDeliveryOptionsByCountry(
+      userCountry,
+      parseFloat(cartTotal) || 0,
+      parseFloat(cartWeight) || 0
+    );
+    
+    // Check free delivery eligibility
+    const freeDeliveryInfo = checkFreeDeliveryEligibility(
+      userCountry,
+      parseFloat(cartTotal) || 0
+    );
+    
+    // Get currency info
+    const currencyInfo = {
+      country: userCountry,
+      currency: userCurrency,
+      isIndia: isIndia,
+      symbol: userCurrency === 'INR' ? '₹' : '$',
+      locale: userCurrency === 'INR' ? 'en-IN' : 'en-US'
+    };
+    
+    res.json({
+      success: true,
+      data: {
+        userLocation: {
+          country: userCountry,
+          isIndia: isIndia,
+          deliveryRegion: isIndia ? 'domestic' : 'international'
+        },
+        currency: currencyInfo,
+        deliveryOptions: deliveryOptions,
+        freeDeliveryInfo: freeDeliveryInfo,
+        message: isIndia ? 
+          'Free delivery available for orders above ₹500 in India' : 
+          'International shipping available with tracking'
+      }
+    });
+  } catch (error) {
+    console.error('Error getting delivery options:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to get delivery options',
+      message: error.message 
+    });
+  }
+};
+
+// Convert prices for frontend display
+exports.convertPricesForUser = async (req, res) => {
+  try {
+    const { items, country } = req.body;
+    
+    if (!Array.isArray(items)) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Items must be an array' 
+      });
+    }
+    
+    const userCountry = country || 'India';
+    const userCurrency = getCurrencyByCountry(userCountry);
+    
+    // Convert prices to user currency
+    const convertedItems = await convertPricesInBulk(items, userCountry);
+    
+    res.json({
+      success: true,
+      data: {
+        items: convertedItems,
+        currency: userCurrency,
+        country: userCountry,
+        conversionApplied: userCurrency !== 'INR'
+      }
+    });
+  } catch (error) {
+    console.error('Error converting prices:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to convert prices',
+      message: error.message 
+    });
+  }
+};
+
+// =====================================
+// NEW SHIPROCKET API ENDPOINTS
+// =====================================
+
+// 1. Create Shiprocket Order
+exports.createShiprocketOrder = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { pickupLocationId } = req.body;
+
+    // Validate input
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid order ID format'
+      });
+    }
+
+    // Find the order
+    const order = await Order.findById(orderId).populate('items');
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        error: 'Order not found'
+      });
+    }
+
+    // Check if order already has Shiprocket integration
+    if (order.shiprocket_orderId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Shiprocket order already exists for this order',
+        data: {
+          order_id: order.shiprocket_orderId,
+          shipment_id: order.shiprocket_shipment_id
+        }
+      });
+    }
+
+    // Get Shiprocket token
+    const token = await getShiprocketToken();
+
+    // Prepare order data for Shiprocket
+    const orderData = {
+      order_id: order._id.toString(),
+      order_date: order.created_at.toISOString().split('T')[0],
+      pickup_location: pickupLocationId || "Primary", 
+      channel_id: "",
+      comment: "Yoraa E-commerce Order",
+      billing_customer_name: order.address.firstName + " " + order.address.lastName,
+      billing_last_name: order.address.lastName,
+      billing_address: order.address.address,
+      billing_city: order.address.city,
+      billing_pincode: order.address.pinCode,
+      billing_state: order.address.state,
+      billing_country: order.address.country,
+      billing_email: "customer@yoraa.in",
+      billing_phone: order.address.phoneNumber,
+      shipping_is_billing: true,
+      order_items: order.items.map((item, index) => ({
+        name: item.name,
+        sku: order.item_quantities[index]?.sku || item._id.toString(),
+        units: order.item_quantities[index]?.quantity || 1,
+        selling_price: Math.round(item.price),
+        discount: "",
+        tax: "",
+        hsn: item.hsnCode || ""
+      })),
+      payment_method: "Prepaid",
+      sub_total: Math.round(order.total_price),
+      length: 10,
+      breadth: 10, 
+      height: 5,
+      weight: 0.5
+    };
+
+    // Create order in Shiprocket
+    const response = await fetch(`${SHIPROCKET_API_BASE}/orders/create/adhoc`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(orderData),
+    });
+
+    const shiprocketResponse = await response.json();
+
+    if (!response.ok) {
+      console.error("Shiprocket Order Creation Failed:", shiprocketResponse);
+      return res.status(400).json({
+        success: false,
+        error: 'Failed to create Shiprocket order',
+        message: shiprocketResponse.message || 'Unknown error',
+        details: shiprocketResponse
+      });
+    }
+
+    // Update order with Shiprocket details
+    order.shiprocket_orderId = shiprocketResponse.order_id.toString();
+    order.shiprocket_shipment_id = shiprocketResponse.shipment_id.toString();
+    order.shipping_status = 'PROCESSING';
+    await order.save();
+
+    res.json({
+      success: true,
+      message: "Shiprocket order created successfully",
+      data: {
+        order_id: shiprocketResponse.order_id,
+        shipment_id: shiprocketResponse.shipment_id,
+        status: "NEW",
+        channel_order_id: order._id.toString(),
+        awb: null
+      }
+    });
+
+  } catch (error) {
+    console.error('Error creating Shiprocket order:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error',
+      message: error.message
+    });
+  }
+};
+
+// 2. Generate AWB
+exports.generateAWB = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { preferredCourier } = req.body;
+
+    // Validate input
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid order ID format'
+      });
+    }
+
+    // Find the order
+    const order = await Order.findById(orderId);
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        error: 'Order not found'
+      });
+    }
+
+    // Check if order has Shiprocket shipment ID
+    if (!order.shiprocket_shipment_id) {
+      return res.status(400).json({
+        success: false,
+        error: 'No Shiprocket shipment found for this order. Create Shiprocket order first.'
+      });
+    }
+
+    // Check if AWB already exists
+    if (order.awb_code) {
+      return res.status(400).json({
+        success: false,
+        error: 'AWB already generated for this order',
+        data: {
+          awb_code: order.awb_code,
+          courier_name: order.courier_name,
+          tracking_url: order.tracking_url
+        }
+      });
+    }
+
+    // Get Shiprocket token
+    const token = await getShiprocketToken();
+
+    // Generate AWB using existing function
+    const awbResult = await generateAWBWithCourier(order.shiprocket_shipment_id, token);
+
+    if (!awbResult.success) {
+      return res.status(400).json({
+        success: false,
+        error: 'Failed to generate AWB',
+        message: awbResult.message
+      });
+    }
+
+    // Update order with AWB details
+    order.awb_code = awbResult.awb_code;
+    order.courier_company_id = awbResult.courier_company_id;
+    order.courier_name = awbResult.courier_name;
+    order.tracking_url = awbResult.tracking_url;
+    order.shipping_status = 'SHIPPED';
+    order.shipping_started_at = new Date();
+    await order.save();
+
+    res.json({
+      success: true,
+      message: "AWB generated successfully",
+      data: {
+        awb_code: awbResult.awb_code,
+        courier_company_id: awbResult.courier_company_id,
+        courier_name: awbResult.courier_name,
+        tracking_url: awbResult.tracking_url,
+        expected_delivery_date: awbResult.expected_delivery_date,
+        shipment_id: order.shiprocket_shipment_id
+      }
+    });
+
+  } catch (error) {
+    console.error('Error generating AWB:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error',
+      message: error.message
+    });
+  }
+};
+
+// 3. Track Shipment by Order ID
+exports.trackShipmentByOrderId = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+
+    // Validate input
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid order ID format'
+      });
+    }
+
+    // Find the order
+    const order = await Order.findById(orderId);
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        error: 'Order not found'
+      });
+    }
+
+    // Check if order has AWB code
+    if (!order.awb_code) {
+      return res.status(400).json({
+        success: false,
+        error: 'No AWB found for this order. Generate AWB first.'
+      });
+    }
+
+    // Get Shiprocket token
+    const token = await getShiprocketToken();
+
+    // Track the shipment using AWB code
+    const trackingResponse = await fetch(`${SHIPROCKET_API_BASE}/courier/track/awb/${order.awb_code}`, {
+      method: "GET",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    const trackingData = await trackingResponse.json();
+
+    if (!trackingResponse.ok) {
+      console.error("Shiprocket Tracking Failed:", trackingData);
+      return res.status(400).json({
+        success: false,
+        error: 'Failed to track shipment',
+        message: trackingData.message || 'Tracking service unavailable'
+      });
+    }
+
+    res.json({
+      success: true,
+      tracking_data: {
+        awb_code: order.awb_code,
+        courier_name: order.courier_name,
+        current_status: trackingData.tracking_data?.track_status || 'Unknown',
+        shipment_track: trackingData.tracking_data?.shipment_track || [],
+        expected_delivery: trackingData.tracking_data?.etd || null,
+        tracking_url: order.tracking_url
+      }
+    });
+
+  } catch (error) {
+    console.error('Error tracking shipment:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error', 
+      message: error.message
+    });
+  }
+};
+
+// 4. Process Return AWB
+exports.processReturnAWB = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+
+    // Validate input
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid order ID format'
+      });
+    }
+
+    // Find the order
+    const order = await Order.findById(orderId);
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        error: 'Order not found'
+      });
+    }
+
+    // Check if return request exists
+    if (!order.refund || !order.refund.status) {
+      return res.status(400).json({
+        success: false,
+        error: 'No return request found for this order'
+      });
+    }
+
+    // Check if return AWB already exists
+    if (order.refund.returnAwbCode) {
+      return res.status(400).json({
+        success: false,
+        error: 'Return AWB already generated',
+        data: {
+          return_awb: order.refund.returnAwbCode,
+          tracking_url: order.refund.returnTrackingUrl
+        }
+      });
+    }
+
+    // Get Shiprocket token
+    const token = await getShiprocketToken();
+
+    // Create return order data
+    const returnOrderData = {
+      order_id: `RET-${order._id.toString()}`,
+      order_date: new Date().toISOString().split('T')[0],
+      pickup_customer_name: order.address.firstName + " " + order.address.lastName,
+      pickup_last_name: order.address.lastName,
+      pickup_address: order.address.address,
+      pickup_city: order.address.city,
+      pickup_state: order.address.state,
+      pickup_country: order.address.country,
+      pickup_pincode: order.address.pinCode,
+      pickup_email: "customer@yoraa.in",
+      pickup_phone: order.address.phoneNumber,
+      shipping_customer_name: "Yoraa Warehouse",
+      shipping_last_name: "Team",
+      shipping_address: "Warehouse Address", // TODO: Add actual warehouse address
+      shipping_city: "Bangalore",
+      shipping_state: "Karnataka", 
+      shipping_country: "India",
+      shipping_pincode: "560001",
+      shipping_email: SHIPROCKET_EMAIL,
+      shipping_phone: "9999999999",
+      order_items: [{
+        name: "Return Item",
+        sku: "RETURN-" + order._id.toString(),
+        units: 1,
+        selling_price: 1
+      }],
+      payment_method: "COD",
+      sub_total: 1,
+      length: 10,
+      breadth: 10,
+      height: 5,
+      weight: 0.5
+    };
+
+    // Create return order in Shiprocket
+    const response = await fetch(`${SHIPROCKET_API_BASE}/orders/create/return`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(returnOrderData),
+    });
+
+    const returnResponse = await response.json();
+
+    if (!response.ok) {
+      console.error("Shiprocket Return Order Creation Failed:", returnResponse);
+      return res.status(400).json({
+        success: false,
+        error: 'Failed to create return order',
+        message: returnResponse.message || 'Unknown error'
+      });
+    }
+
+    // Generate AWB for return shipment
+    const awbResult = await generateAWBWithCourier(returnResponse.shipment_id, token);
+    
+    if (awbResult.success) {
+      // Update order with return AWB details
+      order.refund.returnAwbCode = awbResult.awb_code;
+      order.refund.returnTrackingUrl = awbResult.tracking_url;
+      order.refund.shiprocketReturnId = returnResponse.order_id.toString();
+      order.refund.returnShipmentId = returnResponse.shipment_id.toString();
+      await order.save();
+    }
+
+    res.json({
+      success: true,
+      message: "Return AWB generated successfully",
+      data: {
+        return_awb: awbResult.success ? awbResult.awb_code : null,
+        pickup_scheduled_date: new Date().toISOString().split('T')[0],
+        tracking_url: awbResult.success ? awbResult.tracking_url : null
+      }
+    });
+
+  } catch (error) {
+    console.error('Error processing return AWB:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error',
+      message: error.message
+    });
+  }
+};
+
+// 5. Check Serviceability with Fallback
+exports.checkServiceability = async (req, res) => {
+  try {
+    const { pickup_postcode, delivery_postcode, pickupPincode, deliveryPincode, weight } = req.body;
+    
+    // Support both parameter names for flexibility
+    const pickup = pickup_postcode || pickupPincode;
+    const delivery = delivery_postcode || deliveryPincode;
+
+    // Validate input
+    if (!pickup || !delivery) {
+      return res.status(400).json({
+        success: false,
+        error: 'Both pickup and delivery postcodes are required'
+      });
+    }
+
+    try {
+      // Try to get Shiprocket token and check serviceability
+      const token = await getShiprocketToken();
+      const serviceabilityResult = await checkCourierServiceability(token, pickup, delivery);
+
+      if (serviceabilityResult.success && serviceabilityResult.couriers?.length > 0) {
+        // Format response for frontend
+        const formattedCouriers = serviceabilityResult.couriers.map(courier => ({
+          courier_company_id: courier.courier_company_id,
+          courier_name: courier.courier_name,
+          freight_charge: courier.rate,
+          cod_charges: courier.cod_charges,
+          estimated_delivery_days: courier.estimated_delivery_days
+        }));
+
+        return res.json({
+          success: true,
+          data: {
+            available_couriers: formattedCouriers,
+            pickup_postcode: pickup,
+            delivery_postcode: delivery,
+            weight: weight || 0.5,
+            source: 'shiprocket'
+          }
+        });
+      }
+    } catch (shiprocketError) {
+      console.warn('Shiprocket serviceability failed, using fallback:', shiprocketError.message);
+    }
+
+    // Fallback: Provide default delivery options based on pincode analysis
+    const fallbackOptions = generateFallbackDeliveryOptions(pickup, delivery, weight);
+    
+    res.json({
+      success: true,
+      data: {
+        available_couriers: fallbackOptions,
+        pickup_postcode: pickup,
+        delivery_postcode: delivery,
+        weight: weight || 0.5,
+        source: 'fallback',
+        message: 'Using standard delivery options. Shiprocket integration temporarily unavailable.'
+      }
+    });
+
+  } catch (error) {
+    console.error('Error checking serviceability:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error during serviceability check',
+      message: error.message
+    });
+  }
+};
+
+// Fallback delivery options generator
+function generateFallbackDeliveryOptions(pickup, delivery, weight) {
+  const baseWeight = parseFloat(weight) || 0.5;
+  const isInternational = !isIndianPincode(pickup) || !isIndianPincode(delivery);
+  
+  if (isInternational) {
+    return [
+      {
+        courier_company_id: 'international_std',
+        courier_name: 'International Standard',
+        freight_charge: 500 + (baseWeight * 100),
+        cod_charges: 0,
+        estimated_delivery_days: '7-14'
+      },
+      {
+        courier_company_id: 'international_exp',
+        courier_name: 'International Express',
+        freight_charge: 800 + (baseWeight * 150),
+        cod_charges: 0,
+        estimated_delivery_days: '3-7'
+      }
+    ];
+  }
+  
+  // Domestic options
+  return [
+    {
+      courier_company_id: 'domestic_std',
+      courier_name: 'Standard Delivery',
+      freight_charge: 50 + (baseWeight * 20),
+      cod_charges: 25,
+      estimated_delivery_days: '5-7'
+    },
+    {
+      courier_company_id: 'domestic_exp',
+      courier_name: 'Express Delivery',
+      freight_charge: 100 + (baseWeight * 30),
+      cod_charges: 35,
+      estimated_delivery_days: '2-4'
+    },
+    {
+      courier_company_id: 'domestic_overnight',
+      courier_name: 'Overnight Delivery',
+      freight_charge: 200 + (baseWeight * 50),
+      cod_charges: 50,
+      estimated_delivery_days: '1-2'
+    }
+  ];
+}
+
+// Helper to check if pincode is Indian
+function isIndianPincode(pincode) {
+  const pin = pincode?.toString().trim();
+  return pin && /^[1-9][0-9]{5}$/.test(pin);
+}

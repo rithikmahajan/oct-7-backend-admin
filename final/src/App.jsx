@@ -20,10 +20,12 @@ import DashboardMarketplaceSync from "./pages/dashboardmarketplacesync";
 import DashboardUsers from "./pages/dashboardusers";
 import DashboardOrders from "./pages/dashboardorders";
 import DashboardProductData from "./pages/dashboardproductdata";
-import Orders from "./pages/Orders"; // Main Orders component with Redux
-import OrderDetails from "./pages/OrderDetails"; // Main OrderDetails component with Redux
-import ReturnOrders from "./pages/ReturnOrders"; // Old ReturnOrders component (fallback)
-import ReturnOrdersNew from "./pages/ReturnOrdersNew"; // New Redux ReturnOrders component
+import Orders from "./pages/Orders"; // Basic Orders component (fallback)
+import OrdersEnhanced from "./pages/OrdersEnhanced"; // Enhanced Orders component with Shiprocket integration
+import OrderDetails from "./pages/OrderDetails"; // Basic OrderDetails component (fallback)
+import AdminOrderDetails from "./pages/AdminOrderDetails"; // Enhanced OrderDetails component
+import ReturnOrders from "./pages/ReturnOrders"; // Basic ReturnOrders component (fallback)
+import ReturnOrdersNewAdvanced from "./pages/ReturnOrdersNewAdvanced"; // Most advanced ReturnOrders component
 import ExchangeOrders from "./pages/ExchangeOrders"; // New Exchange Orders component
 import Inbox from "./pages/Inbox";
 import BlockUser from "./pages/BlockUser";
@@ -152,11 +154,15 @@ const App = () => {
           <Route path="/order-management" element={<DashboardOrders />} />
           <Route path="/product-data" element={<DashboardProductData />} />
 
-          {/* ===== ORDER MANAGEMENT ===== */}
-          <Route path="/orders" element={<Orders />} />
-          <Route path="/order-details/:orderId" element={<OrderDetails />} />
-          <Route path="/return-orders" element={<ReturnOrdersNew />} />
-          <Route path="/return-orders-old" element={<ReturnOrders />} /> {/* Fallback to old component */}
+          {/* ===== ENHANCED ORDER MANAGEMENT ===== */}
+          <Route path="/orders" element={<OrdersEnhanced />} /> {/* Enhanced with Shiprocket integration */}
+          <Route path="/order-details/:orderId" element={<AdminOrderDetails />} /> {/* Enhanced admin order details */}
+          <Route path="/return-orders" element={<ReturnOrdersNewAdvanced />} /> {/* Most advanced return management */}
+          
+          {/* ===== FALLBACK ORDER COMPONENTS ===== */}
+          <Route path="/orders-basic" element={<Orders />} /> {/* Basic orders fallback */}
+          <Route path="/order-details-basic/:orderId" element={<OrderDetails />} /> {/* Basic details fallback */}
+          <Route path="/return-orders-basic" element={<ReturnOrders />} /> {/* Basic returns fallback */}
           <Route path="/exchange-orders" element={<ExchangeOrders />} /> {/* New Exchange Orders */}
 
           {/* Chat Messages */}

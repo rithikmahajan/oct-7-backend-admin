@@ -6,6 +6,17 @@ const mongoose = require("mongoose");
 const Item = require("../../models/Item");
 const { findSizeVariant } = require("../../utils/skuUtils");
 
+// Import currency and delivery utilities
+const { 
+  getCurrencyByCountry, 
+  convertPrice, 
+  formatPriceWithCurrency
+} = require("../../utils/currencyUtils");
+const { 
+  calculateShippingCost, 
+  isIndianLocation 
+} = require("../../utils/deliveryUtils");
+
 // Razorpay configuration with environment variables
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || "rzp_live_VRU7ggfYLI7DWV";
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || "giunOIOED3FhjWxW2dZ2peNe";
@@ -16,19 +27,27 @@ const razorpay = new Razorpay({
 });
 
 const SHIPROCKET_API_BASE = "https://apiv2.shiprocket.in/v1/external";
-const SHIPROCKET_EMAIL = "support@yoraa.in";
+const SHIPROCKET_EMAIL = "contact@yoraa.in";
 const SHIPROCKET_PASSWORD = "R@2727thik";
 
 // Create Order
 exports.createOrder = async (req, res) => {
   try {
-    const { amount, cart, staticAddress } = req.body;
+    const { amount, cart, staticAddress, deliveryOption } = req.body;
     const userId = req.user._id;
 
     console.log("amount:", amount);
     console.log("cart:", cart);
     console.log("address:", staticAddress);
+    console.log("deliveryOption:", deliveryOption);
     console.log("userId:", userId);
+
+    // Determine user location and currency
+    const userCountry = staticAddress?.country || 'India';
+    const userCurrency = getCurrencyByCountry(userCountry);
+    const isIndia = isIndianLocation(userCountry);
+    
+    console.log("User location context:", { userCountry, userCurrency, isIndia });
 
     // Validate cart data
     if (!Array.isArray(cart) || cart.length === 0) {

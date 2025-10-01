@@ -60,5 +60,26 @@ router.post("/make-admin/:userId", verifyToken, async (req, res) => {
   }
 });
 
+/**
+ * @route   GET /location-preference
+ * @desc    Get user's location preference for currency display
+ * @access  Protected (but gracefully handles unauthenticated users)
+ */
+router.get("/location-preference", verifyToken, userController.getLocationPreference);
+
+/**
+ * @route   POST /location-preference
+ * @desc    Set user's location preference for currency display (requires authentication)
+ * @access  Protected
+ */
+router.post("/location-preference", verifyToken, userController.setLocationPreference);
+
+/**
+ * @route   GET /location-preference-public
+ * @desc    Get default location preference for unauthenticated users
+ * @access  Public
+ */
+router.get("/location-preference-public", userController.getPublicLocationPreference);
+
 // Export the router to be used in the main app
 module.exports = router;

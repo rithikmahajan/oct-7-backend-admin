@@ -74,6 +74,21 @@ const userSchema = new Schema({
   lastLoginAt: {
     type: Date,
     default: null
+  },
+  // Location preference fields for currency conversion
+  preferredCountry: {
+    type: String,
+    enum: ["IN", "US", "GB", "CA", "AU"],
+    default: "IN"
+  },
+  preferredCurrency: {
+    type: String,
+    enum: ["INR", "USD"],
+    default: "INR"
+  },
+  locationUpdatedAt: {
+    type: Date,
+    default: null
   }
 }, {
   timestamps: true // Automatically adds createdAt and updatedAt fields

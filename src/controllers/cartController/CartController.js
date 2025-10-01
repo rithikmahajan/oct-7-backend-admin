@@ -1,16 +1,32 @@
 const Cart = require("../../models/Cart");
+const GuestCart = require("../../models/GuestCart");
 const { ApiResponse } = require("../../utils/ApiResponse");
 const Item = require("../../models/Item"); // Model for the item being added to the cart
 
-// ✅ Add item to cart
+// ✅ Add item to cart (supports both authenticated and guest users)
 exports.create = async (req, res) => {
-  let itemId, size, sku, quantity, userId; // Declare variables at function scope for error handling
+  let itemId, size, sku, quantity, userId, sessionId; // Declare variables at function scope for error handling
   
   try {
     console.log("🛒 CART ADD REQUEST - req.body", req.body);
-    ({ itemId, size, sku, quantity } = req.body); // Extract relevant data from request body (destructure without const)
+    ({ itemId, size, sku, quantity, sessionId } = req.body); // Extract relevant data from request body
     console.log("sku", sku);
-    userId = req.user._id; // Get current user's ID from authenticated request
+    
+    // Check if user is authenticated or using guest session
+    const isAuthenticated = req.user && req.user._id;
+    if (isAuthenticated) {
+      userId = req.user._id; // Get current user's ID from authenticated request
+    } else if (sessionId) {
+      // Guest user with session ID
+      console.log("🔓 Guest user with session:", sessionId);
+    } else {
+      return res.status(400).json(ApiResponse(
+        null, 
+        "Either authentication or sessionId is required to add items to cart", 
+        false, 
+        400
+      ));
+    }
 
     // Check if the item exists in the database
     const itemExists = await Item.findById(itemId);
@@ -80,23 +96,47 @@ exports.create = async (req, res) => {
       ));
     }
 
-    // If item with same SKU already exists in cart, just update its quantity
-    let existingCartItem = await Cart.findOne({ user: userId, item: itemId, sku });
-    if (existingCartItem) {
-      existingCartItem.quantity += quantity;
-      await existingCartItem.save();
-      return res.status(200).json(ApiResponse(existingCartItem, "Cart updated successfully", true, 200));
-    }
+    // Handle authenticated vs guest users
+    if (isAuthenticated) {
+      // Authenticated user - use regular Cart model
+      let existingCartItem = await Cart.findOne({ user: userId, item: itemId, sku });
+      if (existingCartItem) {
+        existingCartItem.quantity += quantity;
+        await existingCartItem.save();
+        return res.status(200).json(ApiResponse(existingCartItem, "Cart updated successfully", true, 200));
+      }
 
-    // Otherwise, add a new item entry to the cart
-    const newCartItem = new Cart({
-      user: userId,
-      item: itemId,
-      size, // Size from the item's sizes
-      sku, // Stock Keeping Unit, uniquely identifies the item variant
-      quantity,
-    });
-    await newCartItem.save();
+      // Otherwise, add a new item entry to the cart
+      const newCartItem = new Cart({
+        user: userId,
+        item: itemId,
+        size, // Size from the item's sizes
+        sku, // Stock Keeping Unit, uniquely identifies the item variant
+        quantity,
+      });
+      await newCartItem.save();
+      return res.status(201).json(ApiResponse(newCartItem, "Item added to cart successfully", true, 201));
+    } else {
+      // Guest user - use GuestCart model
+      let existingGuestCartItem = await GuestCart.findOne({ sessionId, item: itemId, sku });
+      if (existingGuestCartItem) {
+        existingGuestCartItem.quantity += quantity;
+        await existingGuestCartItem.save();
+        return res.status(200).json(ApiResponse(existingGuestCartItem, "Guest cart updated successfully", true, 200));
+      }
+
+      // Otherwise, add a new item entry to the guest cart
+      const newGuestCartItem = new GuestCart({
+        sessionId,
+        item: itemId,
+        size, // Size from the item's sizes
+        sku, // Stock Keeping Unit, uniquely identifies the item variant
+        quantity,
+        deviceId: req.headers['x-device-id'] // Optional device tracking
+      });
+      await newGuestCartItem.save();
+      return res.status(201).json(ApiResponse(newGuestCartItem, "Item added to guest cart successfully", true, 201));
+    }
 
     res.status(201).json(ApiResponse(newCartItem, "Item added to cart successfully", true, 201));
   } catch (error) {
@@ -120,16 +160,33 @@ exports.create = async (req, res) => {
   }
 };
 
-// ✅ Get cart items for the current user
+// ✅ Get cart items (supports both authenticated and guest users)
 exports.getByUserId = async (req, res) => {
   try {
-    const userId = req.user._id;
-
-    // Fetch all cart items for this user, and populate item field
-    const result = await Cart.find({ user: userId })
-      .populate("item"); // Fetch full item details including sizes
-
-    res.status(200).json(ApiResponse(result, "Cart retrieved successfully", true, 200));
+    const { sessionId } = req.query;
+    const isAuthenticated = req.user && req.user._id;
+    
+    if (isAuthenticated) {
+      const userId = req.user._id;
+      // Fetch all cart items for authenticated user
+      const result = await Cart.find({ user: userId })
+        .populate("item"); // Fetch full item details including sizes
+      
+      res.status(200).json(ApiResponse(result, "Cart retrieved successfully", true, 200));
+    } else if (sessionId) {
+      // Fetch guest cart items
+      const result = await GuestCart.find({ sessionId })
+        .populate("item"); // Fetch full item details including sizes
+      
+      res.status(200).json(ApiResponse(result, "Guest cart retrieved successfully", true, 200));
+    } else {
+      return res.status(400).json(ApiResponse(
+        null, 
+        "Either authentication or sessionId is required to get cart items", 
+        false, 
+        400
+      ));
+    }
   } catch (error) {
     console.log(error);
     res.status(500).json(ApiResponse(null, "Error fetching cart items", false, 500));
@@ -200,22 +257,110 @@ exports.deleteByUserId = async (req, res) => {
   }
 };
 
-// ✅ Delete a cart item by itemId for a specific user
+// ✅ Delete a cart item by itemId (supports both authenticated and guest users)
 exports.deleteByItemId = async (req, res) => {
   try {
-    const userId = req.user._id;
     const { itemId } = req.params;
+    const { sessionId } = req.query;
+    const isAuthenticated = req.user && req.user._id;
 
-    // Remove a specific item from the user's cart
-    const deletedItem = await Cart.findOneAndDelete({ user: userId, item: itemId });
+    if (isAuthenticated) {
+      const userId = req.user._id;
+      // Remove a specific item from the user's cart
+      const deletedItem = await Cart.findOneAndDelete({ user: userId, item: itemId });
 
-    if (!deletedItem) {
-      return res.status(404).json(ApiResponse(null, "Cart item not found", false, 404));
+      if (!deletedItem) {
+        return res.status(404).json(ApiResponse(null, "Cart item not found", false, 404));
+      }
+
+      res.status(200).json(ApiResponse(null, "Cart item removed successfully", true, 200));
+    } else if (sessionId) {
+      // Remove a specific item from guest cart
+      const deletedItem = await GuestCart.findOneAndDelete({ sessionId, item: itemId });
+
+      if (!deletedItem) {
+        return res.status(404).json(ApiResponse(null, "Guest cart item not found", false, 404));
+      }
+
+      res.status(200).json(ApiResponse(null, "Guest cart item removed successfully", true, 200));
+    } else {
+      return res.status(400).json(ApiResponse(
+        null, 
+        "Either authentication or sessionId is required to remove cart items", 
+        false, 
+        400
+      ));
     }
-
-    res.status(200).json(ApiResponse(null, "Cart item removed successfully", true, 200));
   } catch (error) {
     console.log(error);
     res.status(500).json(ApiResponse(null, "Error deleting cart item", false, 500));
+  }
+};
+
+// ✅ Transfer guest cart to authenticated user (called after login/signup)
+exports.transferGuestCart = async (req, res) => {
+  try {
+    const { sessionId } = req.body;
+    const userId = req.user._id;
+
+    if (!sessionId) {
+      return res.status(400).json(ApiResponse(
+        null, 
+        "SessionId is required to transfer guest cart", 
+        false, 
+        400
+      ));
+    }
+
+    // Transfer guest cart to user
+    const transferResult = await GuestCart.transferToUser(sessionId, userId);
+
+    if (transferResult.success) {
+      res.status(200).json(ApiResponse(
+        { transferredItems: transferResult.transferredItems }, 
+        "Guest cart transferred successfully", 
+        true, 
+        200
+      ));
+    } else {
+      res.status(500).json(ApiResponse(
+        null, 
+        "Error transferring guest cart: " + transferResult.error, 
+        false, 
+        500
+      ));
+    }
+  } catch (error) {
+    console.log(error);
+    res.status(500).json(ApiResponse(null, "Error transferring guest cart", false, 500));
+  }
+};
+
+// ✅ Clear cart (supports both authenticated and guest users)
+exports.clearCart = async (req, res) => {
+  try {
+    const { sessionId } = req.query;
+    const isAuthenticated = req.user && req.user._id;
+
+    if (isAuthenticated) {
+      const userId = req.user._id;
+      // Remove all cart items associated with the user
+      await Cart.deleteMany({ user: userId });
+      res.status(200).json(ApiResponse(null, "Cart cleared successfully", true, 200));
+    } else if (sessionId) {
+      // Remove all guest cart items associated with the session
+      await GuestCart.deleteMany({ sessionId });
+      res.status(200).json(ApiResponse(null, "Guest cart cleared successfully", true, 200));
+    } else {
+      return res.status(400).json(ApiResponse(
+        null, 
+        "Either authentication or sessionId is required to clear cart", 
+        false, 
+        400
+      ));
+    }
+  } catch (error) {
+    console.log(error);
+    res.status(500).json(ApiResponse(null, "Error clearing cart", false, 500));
   }
 };
