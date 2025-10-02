@@ -2,6 +2,7 @@ const SubCategory = require("../../models/SubCategory");
 const Category = require("../../models/Category");
 const { deleteFileFromS3 } = require("../../utils/S3");
 const { ApiResponse } = require("../../utils/ApiResponse");
+const { transformSubCategoryWithFreshUrls } = require("../../utils/ImageUrlHelper");
 
 // Create a new subcategory
 exports.createSubCategory = async (req, res, newSubCategoryId) => {
@@ -36,7 +37,13 @@ exports.createSubCategory = async (req, res, newSubCategoryId) => {
 exports.getAllSubCategories = async (req, res) => {
   try {
     const subCategories = await SubCategory.find();
-    res.status(200).json(subCategories);
+    
+    // Transform subcategories with fresh image URLs
+    const subCategoriesWithFreshUrls = await Promise.all(
+      subCategories.map(subCategory => transformSubCategoryWithFreshUrls(subCategory))
+    );
+    
+    res.status(200).json(subCategoriesWithFreshUrls);
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: err.message });
@@ -50,7 +57,10 @@ exports.getSubCategoryById = async (req, res) => {
     if (!subCategory) {
       return res.status(404).json({ message: "SubCategory not found" });
     }
-    res.status(200).json(subCategory);
+    
+    // Transform subcategory with fresh image URL
+    const subCategoryWithFreshUrl = await transformSubCategoryWithFreshUrls(subCategory);
+    res.status(200).json(subCategoryWithFreshUrl);
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: err.message });
@@ -74,7 +84,12 @@ exports.getSubCategoriesByCategory = async (req, res) => {
       return res.status(404).json(ApiResponse([], "No subcategories found.", false, 404));
     }
 
-    return res.status(200).json(ApiResponse(subCategories, "Subcategories retrieved successfully.", true, 200));
+    // Transform subcategories with fresh image URLs
+    const subCategoriesWithFreshUrls = await Promise.all(
+      subCategories.map(subCategory => transformSubCategoryWithFreshUrls(subCategory))
+    );
+
+    return res.status(200).json(ApiResponse(subCategoriesWithFreshUrls, "Subcategories retrieved successfully.", true, 200));
 
   } catch (err) {
     console.error("Error fetching subcategories:", err);

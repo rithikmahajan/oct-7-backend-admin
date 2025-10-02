@@ -30,21 +30,17 @@ const getPublicUrl = (fileName) => {
   return `${process.env.S3_ENDPOINT}/${process.env.AWS_BUCKET_NAME}/${fileName}`;
 };
 
-// Generate signed URL for secure access
-const generateSignedUrl = async (fileName, expiresIn = 24 * 60 * 60) => { // 24 hours default
+// Generate public URL (no expiry) for media files
+const generateSignedUrl = async (fileName, expiresIn = null) => {
   try {
-    const command = new GetObjectCommand({
-      Bucket: process.env.AWS_BUCKET_NAME,
-      Key: fileName,
-    });
-    
-    const signedUrl = await getSignedUrl(s3, command, { expiresIn });
-    console.log(`✅ Generated signed URL for: ${fileName}`);
-    return signedUrl;
+    // Always return public URL for media files (no expiry)
+    const publicUrl = getPublicUrl(fileName);
+    console.log(`✅ Generated public URL for: ${fileName}`);
+    return publicUrl;
   } catch (error) {
-    console.error(`❌ Failed to generate signed URL for ${fileName}:`, error.message);
-    // Fallback to direct URL if signed URL generation fails
-    return getPublicUrl(fileName);
+    console.error(`❌ Failed to generate public URL for ${fileName}:`, error.message);
+    // Fallback to direct URL construction
+    return `${process.env.S3_ENDPOINT}/${process.env.AWS_BUCKET_NAME}/${fileName}`;
   }
 };
 
@@ -93,10 +89,10 @@ const uploadMultipart = async (file, folder, entityId) => {
       const endTime = Date.now();
       console.log(`File uploaded directly in ${(endTime - startTime) / 1000} seconds.`);
       
-      // Generate signed URL instead of direct URL
-      const signedUrl = await generateSignedUrl(fileName);
-      console.log(`Generated signed URL: ${signedUrl}`);
-      return signedUrl;
+      // Generate public URL (no expiry)
+      const publicUrl = getPublicUrl(fileName);
+      console.log(`Generated public URL: ${publicUrl}`);
+      return publicUrl;
     } catch (error) {
       console.error("Direct upload error:", error);
       throw new Error("Direct upload failed.");
@@ -160,10 +156,10 @@ const uploadMultipart = async (file, folder, entityId) => {
     const endTime = Date.now();
     console.log(`Multipart upload completed in ${(endTime - startTime) / 1000} seconds.`);
     
-    // Generate signed URL instead of direct URL
-    const signedUrl = await generateSignedUrl(fileName);
-    console.log(`Generated signed URL: ${signedUrl}`);
-    return signedUrl;
+    // Generate public URL (no expiry)
+    const publicUrl = getPublicUrl(fileName);
+    console.log(`Generated public URL: ${publicUrl}`);
+    return publicUrl;
   } catch (error) {
     console.error("Multipart Upload Error:", error);
     if (uploadId) {

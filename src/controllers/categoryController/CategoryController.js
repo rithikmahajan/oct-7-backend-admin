@@ -1,6 +1,7 @@
 const Category = require("../../models/Category");
 const { ApiResponse } = require("../../utils/ApiResponse");
 const { deleteFileFromS3 } = require("../../utils/S3");
+const { transformCategoryWithFreshUrls } = require("../../utils/ImageUrlHelper");
 
 // ✅ Create a new category
 exports.createCategory = async (req, res, newCategoryId) => {
@@ -50,7 +51,13 @@ exports.getAllCategories = async (req, res) => {
   try {
     // Fetch all categories from DB
     const categories = await Category.find();
-    res.status(200).json(ApiResponse(categories, "Categories fetched successfully", true, 200));
+    
+    // Transform categories with fresh image URLs
+    const categoriesWithFreshUrls = await Promise.all(
+      categories.map(category => transformCategoryWithFreshUrls(category))
+    );
+    
+    res.status(200).json(ApiResponse(categoriesWithFreshUrls, "Categories fetched successfully", true, 200));
   } catch (err) {
     console.error(err);
     res.status(500).json(ApiResponse(null, err.message, false, 500));
@@ -65,7 +72,10 @@ exports.getCategoryById = async (req, res) => {
     if (!category) {
       return res.status(404).json(ApiResponse(null, "Category not found", false, 404));
     }
-    res.status(200).json(ApiResponse(category, "Category fetched successfully", true, 200));
+    
+    // Transform category with fresh image URL
+    const categoryWithFreshUrl = await transformCategoryWithFreshUrls(category);
+    res.status(200).json(ApiResponse(categoryWithFreshUrl, "Category fetched successfully", true, 200));
   } catch (err) {
     console.error(err);
     res.status(500).json(ApiResponse(null, err.message, false, 500));

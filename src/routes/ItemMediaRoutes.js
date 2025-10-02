@@ -7,7 +7,7 @@ const Item = require("../models/Item");
 
 // Import middleware for authentication and role-based access
 const { verifyToken } = require("../middleware/VerifyToken");
-const checkAdminRole = require("../middleware/checkAdminRole");
+const checkAdminRole = require("../middleware/CheckAdminRole");
 
 const router = express.Router();
 

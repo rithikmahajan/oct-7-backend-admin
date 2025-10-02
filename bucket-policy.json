@@ -22,6 +22,17 @@
       "Resource": [
         "arn:aws:s3:::yoraa-contabo-s3-bucket/*"
       ]
+    },
+    {
+      "Sid": "PublicReadGetObjectACL",
+      "Effect": "Allow",
+      "Principal": "*",
+      "Action": [
+        "s3:GetObjectAcl"
+      ],
+      "Resource": [
+        "arn:aws:s3:::yoraa-contabo-s3-bucket/*"
+      ]
     }
   ]
 }

@@ -48,16 +48,35 @@ app.use(morgan('dev')); // Use Morgan for HTTP request logging
 
 // Configure CORS to allow requests from frontend
 const corsOptions = {
-  origin: [
-    'http://localhost:3000', 'http://localhost:3001', 'http://localhost:3002',
-    'http://127.0.0.1:3000', 'http://127.0.0.1:3001', 'http://127.0.0.1:3002',
-    // Frontend Metro Bundler and React Native
-    'http://192.168.1.7:5001', 'http://localhost:5001',
-    // iOS Simulator and development
-    'http://192.168.1.7:8081', 'http://localhost:8081',
-    // Additional development origins
-    'http://192.168.1.7:3000', 'http://localhost:19006'
-  ],
+  origin: function (origin, callback) {
+    // Allow requests with no origin (like mobile apps or curl requests)
+    if (!origin) return callback(null, true);
+    
+    // Production and development origins
+    const allowedOrigins = [
+      // Development URLs
+      'http://localhost:3000', 'http://localhost:3001', 'http://localhost:3002', 'http://localhost:3003',
+      'http://127.0.0.1:3000', 'http://127.0.0.1:3001', 'http://127.0.0.1:3002', 'http://127.0.0.1:3003',
+      'http://192.168.1.7:5001', 'http://localhost:5001',
+      'http://192.168.1.7:8081', 'http://localhost:8081',
+      'http://192.168.1.7:3000', 'http://localhost:19006',
+      
+      // Production URLs (add your production domain)
+      'https://yourdomain.com',
+      'https://www.yourdomain.com',
+      
+      // Mobile app origins (React Native doesn't send origin header)
+      null, // This allows mobile apps
+    ];
+    
+    // Check if origin is allowed or if it's a mobile app (no origin)
+    if (allowedOrigins.indexOf(origin) !== -1 || !origin) {
+      callback(null, true);
+    } else {
+      console.log('CORS blocked origin:', origin);
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'User-Agent'],
@@ -72,13 +91,28 @@ connectToDB();
 
 // Health check endpoints
 app.get('/', (req, res) => {
-    res.json({
-        status: 'success',
-        message: 'Yoraa Backend API is running',
-        version: '1.0.0',
-        timestamp: new Date().toISOString(),
-        environment: process.env.NODE_ENV || 'development'
-    });
+    // Check if request is asking for JSON (API request)
+    if (req.headers.accept && req.headers.accept.includes('application/json')) {
+        res.json({
+            status: 'success',
+            message: 'Yoraa Backend API is running',
+            version: '1.0.0',
+            timestamp: new Date().toISOString(),
+            environment: process.env.NODE_ENV || 'development'
+        });
+    } else {
+        // For browser requests, return a simple message
+        res.send(`
+            <html>
+                <head><title>Yoraa API Server</title></head>
+                <body>
+                    <h1>Yoraa Backend API is running</h1>
+                    <p>API endpoints are available at <code>/api/*</code></p>
+                    <p>For mobile app integration, use base URL: <code>http://185.193.19.244:8080/api</code></p>
+                </body>
+            </html>
+        `);
+    }
 });
 
 // API Health endpoints for frontend
@@ -246,8 +280,8 @@ app.use('/api/*', (err, req, res, next) => {
   });
 });
 
-// Start the server and listen on port 8080 (standard backend port)
-const PORT = process.env.PORT || 8080;
+// Start the server on port 3001 to avoid conflicts with frontend
+const PORT = process.env.PORT || 3001;
 const HOST = '0.0.0.0'; // Listen on all interfaces to allow external connections
 
 app.listen(PORT, HOST, () => {
@@ -256,4 +290,9 @@ app.listen(PORT, HOST, () => {
     console.log(`📱 Network Access: http://192.168.1.65:${PORT}`);
     console.log(`✅ All APIs Ready: Shiprocket + Authentication + E-commerce`);
     console.log(`🔐 Auth Modes: Guest Users + Authenticated Users`);
+    
+    // Emit ready signal for PM2
+    if (process.send) {
+        process.send('ready');
+    }
 });

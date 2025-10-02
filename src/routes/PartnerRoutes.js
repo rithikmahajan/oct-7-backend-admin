@@ -1,7 +1,7 @@
 const express = require('express');
 const partnerController = require('../controllers/partnerController/PartnerController');
 const { verifyToken } = require('../middleware/VerifyToken');
-const checkAdminRole = require('../middleware/checkAdminRole');
+const checkAdminRole = require('../middleware/CheckAdminRole');
 
 const partnerRouter = express.Router();
 
