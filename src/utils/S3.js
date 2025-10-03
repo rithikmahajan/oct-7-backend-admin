@@ -30,17 +30,21 @@ const getPublicUrl = (fileName) => {
   return `${process.env.S3_ENDPOINT}/${process.env.AWS_BUCKET_NAME}/${fileName}`;
 };
 
-// Generate public URL (no expiry) for media files
-const generateSignedUrl = async (fileName, expiresIn = null) => {
+// Generate signed URL for secure access
+const generateSignedUrl = async (fileName, expiresIn = 24 * 60 * 60) => { // 24 hours default
   try {
-    // Always return public URL for media files (no expiry)
-    const publicUrl = getPublicUrl(fileName);
-    console.log(`✅ Generated public URL for: ${fileName}`);
-    return publicUrl;
+    const command = new GetObjectCommand({
+      Bucket: process.env.AWS_BUCKET_NAME,
+      Key: fileName,
+    });
+    
+    const signedUrl = await getSignedUrl(s3, command, { expiresIn });
+    console.log(`✅ Generated signed URL for: ${fileName}`);
+    return signedUrl;
   } catch (error) {
-    console.error(`❌ Failed to generate public URL for ${fileName}:`, error.message);
-    // Fallback to direct URL construction
-    return `${process.env.S3_ENDPOINT}/${process.env.AWS_BUCKET_NAME}/${fileName}`;
+    console.error(`❌ Failed to generate signed URL for ${fileName}:`, error.message);
+    // Fallback to direct URL if signed URL generation fails
+    return getPublicUrl(fileName);
   }
 };
 
@@ -89,9 +93,9 @@ const uploadMultipart = async (file, folder, entityId) => {
       const endTime = Date.now();
       console.log(`File uploaded directly in ${(endTime - startTime) / 1000} seconds.`);
       
-      // Generate public URL (no expiry)
+      // Generate direct public URL (no expiry)
       const publicUrl = getPublicUrl(fileName);
-      console.log(`Generated public URL: ${publicUrl}`);
+      console.log(`✅ Generated permanent public URL: ${publicUrl}`);
       return publicUrl;
     } catch (error) {
       console.error("Direct upload error:", error);
@@ -156,9 +160,9 @@ const uploadMultipart = async (file, folder, entityId) => {
     const endTime = Date.now();
     console.log(`Multipart upload completed in ${(endTime - startTime) / 1000} seconds.`);
     
-    // Generate public URL (no expiry)
+    // Generate direct public URL (no expiry)
     const publicUrl = getPublicUrl(fileName);
-    console.log(`Generated public URL: ${publicUrl}`);
+    console.log(`✅ Generated permanent public URL: ${publicUrl}`);
     return publicUrl;
   } catch (error) {
     console.error("Multipart Upload Error:", error);

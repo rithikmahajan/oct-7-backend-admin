@@ -1,9 +1,16 @@
 [build]
-  command = "npm run build"
+  command = "npm run build:prod"
   publish = "dist"
 
 [build.environment]
   NODE_VERSION = "18"
+  VITE_NODE_ENV = "production"
+
+[[redirects]]
+  from = "/api/*"
+  to = "http://185.193.19.244:8000/api/:splat"
+  status = 200
+  force = true
 
 [[redirects]]
   from = "/*"

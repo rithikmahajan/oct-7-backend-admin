@@ -1,279 +1,576 @@
-# 📱 Frontend Team: TestFlight API Connection Fix
+# Frontend Team - Environment Setup Instructions
 
-## 🚨 **Issue Summary**
+## Overview
+This guide provides step-by-step instructions for the frontend team to implement the same environment configuration system used in the admin panel. This allows easy switching between local development and production environments.
 
-Your React Native app shows "Unable to load latest categories. Showing cached categories." in TestFlight because it's trying to connect to `localhost`, which doesn't exist on physical devices.
+---
 
-**✅ Backend Status: FIXED AND RUNNING**
-- Server: `http://185.193.19.244:8080`
-- All APIs working and returning JSON data
-- Database connected and operational
+## 🎯 What You'll Achieve
 
-## 🎯 **What You Need to Do**
+After following this guide, your frontend will:
+- ✅ Automatically detect development vs production environment
+- ✅ Use correct API URLs based on environment
+- ✅ Have separate build configurations for dev/prod
+- ✅ Easy deployment with simple commands
+- ✅ Consistent environment management across the team
 
-### **Step 1: Locate Your API Configuration**
+---
 
-Find your API configuration file. It's usually in one of these locations:
-- `src/config/api.js`
-- `src/services/api.js` 
-- `src/utils/api.js`
-- `config/environment.js`
-- `constants/api.js`
+## 📁 File Structure You'll Create
 
-Look for something like:
-```javascript
-const API_BASE_URL = 'http://localhost:8080/api';
-// OR
-const baseURL = 'http://localhost:8080/api';
-// OR  
-baseURL: 'http://localhost:8080/api'
+```
+your-frontend-project/
+├── .env.development          # Development environment variables
+├── .env.production          # Production environment variables
+├── src/
+│   ├── config/
+│   │   └── environment.js   # Environment configuration manager
+│   └── api/
+│       └── axiosConfig.js   # API client configuration
+├── start-dev.sh             # Development start script
+├── build-prod.sh            # Production build script
+└── package.json             # Updated with new scripts
 ```
 
-### **Step 2: Update API Configuration**
+---
 
-Replace the localhost configuration with environment-based configuration:
+## 📝 Step 1: Create Environment Configuration Files
 
-```javascript
-// ✅ CORRECT: Environment-based API configuration
-const getApiBaseUrl = () => {
-  if (__DEV__) {
-    // Development: Works in iOS Simulator & Android Emulator
-    return 'http://localhost:8080/api';
-  } else {
-    // Production: Works on physical devices & TestFlight
-    return 'http://185.193.19.244:8080/api';
-  }
-};
-
-export const API_BASE_URL = getApiBaseUrl();
-```
-
-**Alternative format if using Axios:**
-```javascript
-import axios from 'axios';
-
-const API = axios.create({
-  baseURL: __DEV__ 
-    ? 'http://localhost:8080/api'        // Development
-    : 'http://185.193.19.244:8080/api',  // Production
-  timeout: 10000,
-  headers: {
-    'Content-Type': 'application/json',
-  },
-});
-
-export default API;
-```
-
-### **Step 3: Verify All API Calls**
-
-Make sure all your API calls use the configured base URL. Check these files:
-- Category fetching functions
-- Product/Item fetching functions  
-- Authentication functions
-- Any direct API calls
-
-**❌ Don't do this:**
-```javascript
-fetch('http://localhost:8080/api/categories')  // Hard-coded localhost
-```
-
-**✅ Do this instead:**
-```javascript
-fetch(`${API_BASE_URL}/categories`)  // Uses configured base URL
-// OR
-API.get('/categories')  // If using Axios instance
-```
-
-### **Step 4: Test in Development**
-
-Before building for TestFlight:
-1. Test in iOS Simulator - should work with `localhost`
-2. Test on physical device with debugging - should work with production IP
-3. Verify categories load correctly in both environments
-
-### **Step 5: Build and Deploy**
-
-1. **Clean your build:**
-   ```bash
-   # React Native CLI
-   npx react-native start --reset-cache
-   
-   # Expo
-   expo start --clear
-   ```
-
-2. **Build for iOS:**
-   ```bash
-   # React Native CLI
-   cd ios && xcodebuild clean && cd ..
-   npx react-native run-ios --configuration Release
-   
-   # Expo
-   expo build:ios
-   ```
-
-3. **Upload to TestFlight:**
-   - Build archive in Xcode
-   - Upload to App Store Connect
-   - Submit for TestFlight review
-
-## 🔍 **Testing Checklist**
-
-Before submitting to TestFlight, verify:
-- [ ] App works in iOS Simulator (development mode)
-- [ ] App works on physical device with development build
-- [ ] Categories load without "cached data" message
-- [ ] All API endpoints respond (not showing HTML errors)
-- [ ] Authentication works if implemented
-- [ ] Search functionality works
-- [ ] Product listings display correctly
-
-## 🛠️ **Troubleshooting**
-
-### **If categories still don't load:**
-
-1. **Check network permissions** (iOS):
-   ```xml
-   <!-- Info.plist -->
-   <key>NSAppTransportSecurity</key>
-   <dict>
-     <key>NSAllowsArbitraryLoads</key>
-     <true/>
-   </dict>
-   ```
-
-2. **Test API directly:**
-   Open Safari on your device and go to:
-   - `http://185.193.19.244:8080/api/health`
-   - `http://185.193.19.244:8080/api/categories`
-   
-   Both should return JSON, not HTML.
-
-3. **Check console logs:**
-   - In development: Check Metro bundler console
-   - In Xcode: Check device console for network errors
-
-### **If you see HTML instead of JSON:**
-
-The API might be blocked by a proxy. Try these alternative URLs:
-- `http://185.193.19.244:3001/api` 
-- `http://185.193.19.244:8081/api`
-
-### **Common Errors & Solutions:**
-
-**Error: "Network request failed"**
-- Solution: Check internet connection and API URL
-
-**Error: "Unable to resolve host"**  
-- Solution: Verify the IP address `185.193.19.244` is correct
-
-**Error: Still showing cached data**
-- Solution: Clear app data/cache and rebuild
-
-## 📋 **Code Examples**
-
-### **Complete API Configuration Example:**
+### Create `src/config/environment.js`
 
 ```javascript
-// src/config/api.js
-import axios from 'axios';
-
-// Environment-based configuration
+// Environment Configuration for Frontend
 const config = {
-  development: {
-    baseURL: 'http://localhost:8080/api',
-    timeout: 5000,
-  },
-  production: {
-    baseURL: 'http://185.193.19.244:8080/api', 
-    timeout: 10000,
-  }
+    development: {
+        apiUrl: 'http://localhost:8000/api',
+        baseUrl: 'http://localhost:8000',
+        appTitle: 'Your App - Development'
+    },
+    production: {
+        apiUrl: 'http://185.193.19.244:8000/api',  // Replace with your production API
+        baseUrl: 'http://185.193.19.244:8000',     // Replace with your production server
+        appTitle: 'Your App'
+    }
 };
 
-const currentConfig = __DEV__ ? config.development : config.production;
+// Get environment from Vite or process.env
+const environment = import.meta.env?.MODE || process.env.NODE_ENV || 'development';
 
-// Create axios instance
-const API = axios.create({
-  baseURL: currentConfig.baseURL,
-  timeout: currentConfig.timeout,
+// Select appropriate config
+const selectedConfig = config[environment] || config.development;
+
+// Export configuration object
+export default {
+    ...selectedConfig,
+    environment,
+    isDevelopment: environment === 'development',
+    isProduction: environment === 'production'
+};
+
+// Also export individual values for convenience
+export const { apiUrl, baseUrl, appTitle, isDevelopment, isProduction } = {
+    ...selectedConfig,
+    environment,
+    isDevelopment: environment === 'development',
+    isProduction: environment === 'production'
+};
+```
+
+---
+
+## 🔧 Step 2: Create Environment Variable Files
+
+### Create `.env.development`
+
+```env
+# Development Environment Variables
+VITE_API_BASE_URL=http://localhost:8000/api
+VITE_APP_TITLE=Your App - Development
+VITE_NODE_ENV=development
+VITE_DEBUG_MODE=true
+
+# Add your specific development variables here
+# VITE_FIREBASE_API_KEY=your_dev_firebase_key
+# VITE_GOOGLE_MAPS_KEY=your_dev_maps_key
+```
+
+### Create `.env.production`
+
+```env
+# Production Environment Variables
+VITE_API_BASE_URL=http://185.193.19.244:8000/api
+VITE_APP_TITLE=Your App
+VITE_NODE_ENV=production
+VITE_DEBUG_MODE=false
+
+# Add your specific production variables here
+# VITE_FIREBASE_API_KEY=your_prod_firebase_key
+# VITE_GOOGLE_MAPS_KEY=your_prod_maps_key
+```
+
+> **⚠️ Important Notes:**
+> - Replace `185.193.19.244:8000` with your actual production server URL
+> - All environment variables in Vite must start with `VITE_`
+> - Never commit sensitive keys to version control
+> - Update the app title and other variables as needed
+
+---
+
+## 🌐 Step 3: Update API Configuration
+
+### Update `src/api/axiosConfig.js` (or your API client file)
+
+```javascript
+import axios from 'axios';
+import environmentConfig from '../config/environment';
+
+// Create axios instance with environment-aware configuration
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL || environmentConfig.apiUrl,
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
   },
+  withCredentials: true, // Include if you need to send cookies
 });
 
-// Request interceptor for auth tokens
-API.interceptors.request.use(
+// Request interceptor with environment logging
+api.interceptors.request.use(
   (config) => {
-    const token = getAuthToken(); // Your token retrieval function
-    if (token) {
+    // Log environment info (only in development)
+    if (environmentConfig.isDevelopment) {
+      console.log(`🚀 [${environmentConfig.environment}] API Request: ${config.method?.toUpperCase()} ${config.url}`);
+    }
+    
+    // Add authentication token if available
+    const token = localStorage.getItem('authToken') || localStorage.getItem('token');
+    if (token && token !== 'null' && token !== 'undefined') {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    
+    // Handle FormData (for file uploads)
+    if (config.data instanceof FormData) {
+      delete config.headers['Content-Type'];
+    }
+    
     return config;
   },
-  (error) => Promise.reject(error)
-);
-
-// Response interceptor for error handling
-API.interceptors.response.use(
-  (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
-      // Handle unauthorized access
-      clearAuthToken();
-    }
+    console.error('🚨 API Request Error:', error);
     return Promise.reject(error);
   }
 );
 
-export default API;
+// Response interceptor with environment-aware error handling
+api.interceptors.response.use(
+  (response) => {
+    if (environmentConfig.isDevelopment) {
+      console.log(`✅ [${environmentConfig.environment}] API Response: ${response.status} ${response.config?.method?.toUpperCase()} ${response.config?.url}`);
+    }
+    return response;
+  },
+  (error) => {
+    // Log detailed errors in development
+    if (environmentConfig.isDevelopment) {
+      console.error(`❌ [${environmentConfig.environment}] API Error:`, {
+        status: error.response?.status,
+        method: error.config?.method?.toUpperCase(),
+        url: error.config?.url,
+        message: error.message,
+        data: error.response?.data
+      });
+    }
+    
+    // Handle authentication errors
+    if (error.response?.status === 401) {
+      localStorage.removeItem('authToken');
+      localStorage.removeItem('token');
+      // Redirect to login page
+      window.location.href = '/login';
+    }
+    
+    return Promise.reject(error);
+  }
+);
+
+export default api;
+
+// Export environment config for use in components
+export { environmentConfig };
 ```
 
-### **Category Service Example:**
+---
+
+## 📦 Step 4: Update Package.json Scripts
+
+Add these scripts to your `package.json`:
+
+```json
+{
+  "scripts": {
+    "dev": "vite --mode development",
+    "prod": "vite --mode production --host",
+    "build": "vite build",
+    "build:dev": "vite build --mode development",
+    "build:prod": "vite build --mode production",
+    "preview": "vite preview",
+    "start:dev": "vite --mode development",
+    "start:prod": "vite --mode production --host"
+  }
+}
+```
+
+---
+
+## 🚀 Step 5: Create Deployment Scripts
+
+### Create `start-dev.sh`
+
+```bash
+#!/bin/bash
+
+# Frontend Development Start Script
+echo "🎨 Starting Frontend in DEVELOPMENT mode..."
+echo ""
+
+# Color codes
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+# Check if .env.development exists
+if [ ! -f ".env.development" ]; then
+    echo -e "${YELLOW}⚠️  Creating .env.development file...${NC}"
+    cat > .env.development << EOF
+VITE_API_BASE_URL=http://localhost:8000/api
+VITE_APP_TITLE=Your App - Development
+VITE_NODE_ENV=development
+VITE_DEBUG_MODE=true
+EOF
+    echo -e "${GREEN}✅ .env.development created${NC}"
+fi
+
+echo -e "${BLUE}📋 Development Configuration:${NC}"
+echo -e "  🌐 API URL: http://localhost:8000/api"
+echo -e "  📱 Frontend URL: http://localhost:3001"
+echo -e "  🔧 Environment: Development"
+echo ""
+
+# Install dependencies if needed
+if [ ! -d "node_modules" ]; then
+    echo -e "${YELLOW}📦 Installing dependencies...${NC}"
+    npm install
+fi
+
+echo -e "${YELLOW}🚀 Starting development server...${NC}"
+npm run dev
+```
+
+### Create `build-prod.sh`
+
+```bash
+#!/bin/bash
+
+# Frontend Production Build Script
+echo "🏗️  Building Frontend for PRODUCTION..."
+echo ""
+
+# Color codes
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+RED='\033[0;31m'
+NC='\033[0m'
+
+# Check if .env.production exists
+if [ ! -f ".env.production" ]; then
+    echo -e "${YELLOW}⚠️  Creating .env.production file...${NC}"
+    cat > .env.production << EOF
+VITE_API_BASE_URL=http://185.193.19.244:8000/api
+VITE_APP_TITLE=Your App
+VITE_NODE_ENV=production
+VITE_DEBUG_MODE=false
+EOF
+    echo -e "${GREEN}✅ .env.production created${NC}"
+    echo -e "${RED}⚠️  Please update production URLs in .env.production${NC}"
+fi
+
+echo -e "${BLUE}📋 Production Configuration:${NC}"
+echo -e "  🌐 API URL: $(grep VITE_API_BASE_URL .env.production | cut -d '=' -f2)"
+echo -e "  🏭 Environment: Production"
+echo ""
+
+# Install dependencies if needed
+if [ ! -d "node_modules" ]; then
+    echo -e "${YELLOW}📦 Installing dependencies...${NC}"
+    npm install
+fi
+
+echo -e "${YELLOW}🏗️  Building for production...${NC}"
+npm run build:prod
+
+if [ $? -eq 0 ]; then
+    echo ""
+    echo -e "${GREEN}✅ Production build completed successfully!${NC}"
+    echo -e "${BLUE}📁 Build output available in 'dist' folder${NC}"
+    echo ""
+    echo -e "${BLUE}📝 Next Steps:${NC}"
+    echo -e "  1. Test build: npm run preview"
+    echo -e "  2. Deploy 'dist' folder to your server"
+    echo -e "  3. Configure server for SPA routing"
+else
+    echo -e "${RED}❌ Build failed! Check errors above.${NC}"
+    exit 1
+fi
+```
+
+### Make Scripts Executable
+
+```bash
+chmod +x start-dev.sh
+chmod +x build-prod.sh
+```
+
+---
+
+## 🧩 Step 6: Using Environment Config in Components
+
+### Example: Using in React Components
+
+```jsx
+// In any React component
+import React from 'react';
+import { environmentConfig } from '../api/axiosConfig';
+// OR
+import environmentConfig from '../config/environment';
+
+const MyComponent = () => {
+  return (
+    <div>
+      <h1>{environmentConfig.appTitle}</h1>
+      <p>Environment: {environmentConfig.environment}</p>
+      <p>API URL: {environmentConfig.apiUrl}</p>
+      
+      {environmentConfig.isDevelopment && (
+        <div style={{ background: 'yellow', padding: '10px' }}>
+          🚧 Development Mode - Debug info visible
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default MyComponent;
+```
+
+### Example: Conditional Logging
 
 ```javascript
-// src/services/categoryService.js
-import API from '../config/api';
-
-export const categoryService = {
-  // Get all categories
-  getCategories: async () => {
-    try {
-      const response = await API.get('/categories');
-      return response.data;
-    } catch (error) {
-      console.error('Failed to fetch categories:', error);
-      throw error;
+// Utility function for environment-aware logging
+export const log = {
+  info: (message, data) => {
+    if (environmentConfig.isDevelopment) {
+      console.log(`ℹ️ ${message}`, data);
     }
   },
-
-  // Get subcategories by category ID
-  getSubCategories: async (categoryId) => {
-    try {
-      const response = await API.get(`/subcategories/category/${categoryId}`);
-      return response.data;
-    } catch (error) {
-      console.error('Failed to fetch subcategories:', error);
-      throw error;
+  
+  error: (message, error) => {
+    if (environmentConfig.isDevelopment) {
+      console.error(`❌ ${message}`, error);
+    } else {
+      // In production, you might want to send to error reporting service
+      console.error(message);
     }
   },
+  
+  warn: (message, data) => {
+    if (environmentConfig.isDevelopment) {
+      console.warn(`⚠️ ${message}`, data);
+    }
+  }
 };
 ```
 
-## 🚀 **Final Steps Summary**
+---
 
-1. ✅ **Update API configuration** with production IP
-2. ✅ **Test on simulator** (should use localhost)
-3. ✅ **Test on device** (should use production IP)  
-4. ✅ **Build and upload** to TestFlight
-5. ✅ **Verify** categories load in TestFlight
+## 🎮 Step 7: Usage Commands
 
-## 📞 **Need Help?**
+### For Local Development
+```bash
+# Start development server
+./start-dev.sh
+# OR
+npm run dev
+
+# Build for development (with dev config)
+npm run build:dev
+```
+
+### For Production
+```bash
+# Build for production
+./build-prod.sh
+# OR
+npm run build:prod
+
+# Preview production build locally
+npm run preview
+```
+
+---
+
+## 🔍 Step 8: Verification and Testing
+
+### Test Environment Detection
+
+Create a test component to verify everything works:
+
+```jsx
+// src/components/EnvironmentTest.jsx
+import React from 'react';
+import environmentConfig from '../config/environment';
+
+const EnvironmentTest = () => {
+  return (
+    <div style={{ 
+      padding: '20px', 
+      border: '2px solid #ccc', 
+      margin: '10px',
+      backgroundColor: environmentConfig.isDevelopment ? '#e6f3ff' : '#f0f8e6'
+    }}>
+      <h3>🔧 Environment Configuration Test</h3>
+      <ul>
+        <li><strong>Environment:</strong> {environmentConfig.environment}</li>
+        <li><strong>API URL:</strong> {environmentConfig.apiUrl}</li>
+        <li><strong>Base URL:</strong> {environmentConfig.baseUrl}</li>
+        <li><strong>App Title:</strong> {environmentConfig.appTitle}</li>
+        <li><strong>Is Development:</strong> {environmentConfig.isDevelopment ? '✅' : '❌'}</li>
+        <li><strong>Is Production:</strong> {environmentConfig.isProduction ? '✅' : '❌'}</li>
+      </ul>
+      
+      <h4>Environment Variables (Vite):</h4>
+      <ul>
+        <li><strong>VITE_API_BASE_URL:</strong> {import.meta.env.VITE_API_BASE_URL}</li>
+        <li><strong>MODE:</strong> {import.meta.env.MODE}</li>
+        <li><strong>DEV:</strong> {import.meta.env.DEV ? '✅' : '❌'}</li>
+        <li><strong>PROD:</strong> {import.meta.env.PROD ? '✅' : '❌'}</li>
+      </ul>
+    </div>
+  );
+};
+
+export default EnvironmentTest;
+```
+
+Add this component temporarily to your app to verify the configuration works correctly.
+
+---
+
+## 🚨 Common Issues and Solutions
+
+### Issue 1: Environment Variables Not Loading
+**Problem:** `import.meta.env.VITE_*` returns undefined
+
+**Solutions:**
+- Ensure all custom env variables start with `VITE_`
+- Restart your development server after creating/modifying .env files
+- Check that .env files are in the root directory (same level as package.json)
+
+### Issue 2: Wrong API URL in Production
+**Problem:** App still uses localhost in production build
+
+**Solutions:**
+- Verify `.env.production` has correct `VITE_API_BASE_URL`
+- Use `npm run build:prod` instead of `npm run build`
+- Clear browser cache after deploying new build
+
+### Issue 3: CORS Errors
+**Problem:** Frontend can't connect to API
+
+**Solutions:**
+- Ensure backend allows your frontend domain in CORS settings
+- Check that API server is running and accessible
+- Verify network connectivity to production server
+
+### Issue 4: Build Fails
+**Problem:** `npm run build:prod` fails
+
+**Solutions:**
+- Run `npm install` to ensure all dependencies are installed
+- Check for TypeScript errors if using TypeScript
+- Verify all imported files exist and paths are correct
+
+---
+
+## 📋 Checklist for Implementation
+
+Use this checklist to ensure you've implemented everything correctly:
+
+- [ ] Created `src/config/environment.js`
+- [ ] Created `.env.development` and `.env.production` files
+- [ ] Updated your API client (axios/fetch) configuration
+- [ ] Added new scripts to `package.json`
+- [ ] Created `start-dev.sh` and `build-prod.sh` scripts
+- [ ] Made scripts executable (`chmod +x`)
+- [ ] Updated production URLs in `.env.production`
+- [ ] Tested development mode works (`npm run dev`)
+- [ ] Tested production build works (`npm run build:prod`)
+- [ ] Verified API calls use correct URLs in both environments
+- [ ] Added environment test component (optional but recommended)
+
+---
+
+## 🎯 Team Workflow
+
+### For Daily Development
+1. Use `./start-dev.sh` or `npm run dev` for local development
+2. Environment automatically detects as development
+3. API calls go to `localhost:8000/api`
+4. Debug logging is enabled
+
+### For Production Deployment
+1. Update `.env.production` with actual production URLs
+2. Run `./build-prod.sh` or `npm run build:prod`
+3. Deploy the `dist` folder to your web server
+4. Environment automatically detects as production
+5. API calls go to production server
+
+### For Team Consistency
+- All team members use the same environment files
+- Scripts ensure everyone has the same setup
+- Environment detection prevents deployment mistakes
+- Clear separation between dev and prod configurations
+
+---
+
+## 🔐 Security Best Practices
+
+1. **Never commit sensitive keys** to version control
+2. **Use different API keys** for development and production
+3. **Keep `.env.local`** in `.gitignore` for personal overrides
+4. **Validate environment** before building for production
+5. **Use HTTPS** in production environment variables
+
+---
+
+## 📞 Support and Questions
 
 If you encounter issues:
-1. Check the console logs for specific error messages
-2. Test the API URLs directly in a browser
-3. Verify the backend is running (it should be!)
-4. Contact the backend team if API returns HTML instead of JSON
+1. Check the browser console for error messages
+2. Verify environment files exist and have correct values
+3. Ensure backend server is running and accessible
+4. Check network tab in dev tools for API call failures
+5. Test with the environment test component
 
-**The backend is ready and waiting for your connection!** 🎯
+**Need Help?** Contact the backend team with:
+- Error messages from browser console
+- Network tab screenshots showing failed requests
+- Current environment configuration files
+- Steps you've already tried
+
+---
+
+**Happy coding! 🚀**
+
+*This configuration system will make your development workflow smoother and deployments more reliable.*

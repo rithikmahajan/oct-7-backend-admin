@@ -23,13 +23,27 @@ export const auth = getAuth(app);
 // Admin configuration
 export const ADMIN_CONFIG = {
   adminEmail: "rithikmahajan27@gmail.com",
-  adminPhone: "7006114695",
+  // Admin configuration
+  adminPhone: "+918717000084", // Full international format
   adminPassword: "R@2727thik"
 };
 
 // Check if user is admin
 export const isAdmin = (email, phone) => {
-  return email === ADMIN_CONFIG.adminEmail || phone === ADMIN_CONFIG.adminPhone;
+  // Normalize phone numbers for comparison
+  const normalizePhone = (phoneNum) => {
+    if (!phoneNum) return '';
+    const cleaned = phoneNum.replace(/[\s\-\(\)]/g, '');
+    if (cleaned.startsWith('+91')) return cleaned;
+    if (cleaned.startsWith('91') && cleaned.length === 12) return `+${cleaned}`;
+    if (cleaned.length === 10) return `+91${cleaned}`;
+    return cleaned;
+  };
+  
+  const adminPhone = normalizePhone(ADMIN_CONFIG.adminPhone);
+  const inputPhone = normalizePhone(phone);
+  
+  return email === ADMIN_CONFIG.adminEmail || inputPhone === adminPhone;
 };
 
 // Initialize Analytics (only in production)

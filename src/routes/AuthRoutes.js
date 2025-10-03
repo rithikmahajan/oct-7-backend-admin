@@ -17,6 +17,9 @@ const {
   getTotalUserCount,
   refreshToken,
 } = require("../controllers/authController/AuthController"); // Authentication controller functions
+
+// Import admin setup service for admin management routes
+const adminSetupService = require("../services/adminSetupService");
 const { verify } = require("jsonwebtoken"); // JWT verification (unused in this code, consider removing)
 const { verifyToken } = require("../middleware/VerifyToken"); // Middleware to verify JWT tokens
 
@@ -91,7 +94,60 @@ authRouter
 
   // GET /api/auth/logout
   // Handles user logout (e.g., clears tokens or sessions)
-  .get("/logout", logout);
+  .get("/logout", logout)
+
+  // Admin management routes (permanent)
+  // GET /api/auth/admin/status
+  // Check admin user status and create if doesn't exist
+  .get("/admin/status", async (req, res) => {
+    try {
+      const result = await adminSetupService.initializeAdmin();
+      return res.status(200).json({
+        success: true,
+        message: result.message,
+        data: {
+          adminExists: true,
+          userId: result.user._id,
+          phone: result.user.phNo,
+          name: result.user.name
+        }
+      });
+    } catch (error) {
+      return res.status(500).json({
+        success: false,
+        message: "Error checking admin status",
+        error: error.message
+      });
+    }
+  })
+
+  // POST /api/auth/admin/reset-password
+  // Reset admin password (protected route for maintenance)
+  .post("/admin/reset-password", verifyToken, async (req, res) => {
+    try {
+      // Only allow if current user is admin
+      if (!req.user.isAdmin) {
+        return res.status(403).json({
+          success: false,
+          message: "Access denied. Admin privileges required."
+        });
+      }
+
+      const { newPassword } = req.body;
+      const result = await adminSetupService.resetAdminPassword(newPassword);
+      
+      return res.status(200).json({
+        success: true,
+        message: result.message
+      });
+    } catch (error) {
+      return res.status(500).json({
+        success: false,
+        message: "Error resetting admin password",
+        error: error.message
+      });
+    }
+  });
 
 // Export the router for use in the main Express app
 module.exports = authRouter;

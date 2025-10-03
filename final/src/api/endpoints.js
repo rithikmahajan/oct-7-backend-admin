@@ -5,12 +5,23 @@ export const authAPI = {
   // User authentication
   login: (credentials) => API.post('/auth/login', credentials),
   register: (userData) => API.post('/auth/register', userData),
-  logout: () => API.post('/auth/logout'),
-  refreshToken: () => API.post('/auth/refresh'),
+  logout: () => API.get('/auth/logout'),
+  refreshToken: () => API.post('/auth/refresh-token'),
   forgotPassword: (email) => API.post('/auth/forgot-password', { email }),
   resetPassword: (token, password) => API.post('/auth/reset-password', { token, password }),
-  verifyOTP: (otpData) => API.post('/auth/verify-otp', otpData),
+  
+  // OTP Authentication
+  generateOTP: (phoneNumber) => API.post('/auth/generate-otp', { phoneNumber }),
+  verifyOTP: (otpData) => API.post('/auth/verifyOtp', otpData),
   resendOTP: (phoneNumber) => API.post('/auth/resend-otp', { phoneNumber }),
+  
+  // Firebase Authentication
+  verifyFirebaseOTP: (firebaseData) => API.post('/auth/verifyFirebaseOtp', { 
+    idToken: firebaseData.idToken, 
+    phoneNumber: firebaseData.phoneNumber 
+  }),
+  signupFirebase: (idToken) => API.post('/auth/signup/firebase', { idToken }),
+  loginFirebase: (idToken) => API.post('/auth/login/firebase', { idToken }),
 };
 
 // User profile API endpoints

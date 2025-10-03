@@ -59,27 +59,60 @@ class FirebaseAuthService {
     try {
       console.log('📱 Starting SMS OTP process...');
       
+      // Verify Firebase auth configuration
+      console.log('🔧 Firebase Auth Config:', {
+        currentUser: auth.currentUser ? 'present' : 'none',
+        config: {
+          apiKey: auth.config?.apiKey ? '***' + auth.config.apiKey.slice(-4) : 'missing',
+          authDomain: auth.config?.authDomain || 'missing',
+          projectId: auth.config?.projectId || 'missing'
+        }
+      });
+      
       // Initialize reCAPTCHA if not already done
       if (!this.recaptchaVerifier) {
         console.log('🔄 Initializing reCAPTCHA for SMS...');
         this.initRecaptcha('recaptcha-container');
       }
 
-      // Format phone number for India
+      // Format phone number for India with detailed logging
+      console.log('📞 Input phone number:', phoneNumber);
+      
       let formattedPhone = phoneNumber;
-      if (!phoneNumber.startsWith('+')) {
-        formattedPhone = phoneNumber.startsWith('91') 
-          ? `+${phoneNumber}` 
-          : `+91${phoneNumber}`;
+      
+      // Clean the phone number first (remove spaces, dashes, etc.)
+      const cleanedPhone = phoneNumber.replace(/[\s\-\(\)]/g, '');
+      console.log('📞 Cleaned phone number:', cleanedPhone);
+      
+      // Format based on input
+      if (cleanedPhone.startsWith('+91')) {
+        formattedPhone = cleanedPhone; // Already has +91
+      } else if (cleanedPhone.startsWith('91') && cleanedPhone.length === 12) {
+        formattedPhone = `+${cleanedPhone}`; // Add + to 91xxxxxxxxxx
+      } else if (cleanedPhone.startsWith('0') && cleanedPhone.length === 11) {
+        formattedPhone = `+91${cleanedPhone.substring(1)}`; // Remove 0 and add +91
+      } else if (cleanedPhone.length === 10) {
+        formattedPhone = `+91${cleanedPhone}`; // Add +91 to 10-digit number
+      } else if (cleanedPhone.startsWith('+')) {
+        formattedPhone = cleanedPhone; // Keep other country codes as is
+      } else {
+        formattedPhone = `+91${cleanedPhone}`; // Default: add +91
       }
 
-      console.log('� Formatted phone number:', formattedPhone);
+      console.log('📞 Final formatted phone:', formattedPhone);
+      console.log('📞 Phone formatting summary:', {
+        input: phoneNumber,
+        cleaned: cleanedPhone,
+        final: formattedPhone,
+        isIndianNumber: formattedPhone.startsWith('+91'),
+        length: formattedPhone.length
+      });
 
       // Check if we're in development mode
       const isDevelopment = window.location.hostname === 'localhost' || 
                            window.location.hostname === '127.0.0.1';
       
-      // Use Firebase test phone numbers for development
+      // Use Firebase test phone numbers for development only
       if (isDevelopment) {
         console.log('🧪 Development Mode: Using Firebase test phone number');
         
@@ -120,19 +153,36 @@ class FirebaseAuthService {
 
       // Production SMS (requires Firebase billing)
       console.log('🚀 Production Mode: Sending real SMS...');
-      const confirmationResult = await signInWithPhoneNumber(
-        auth, 
-        formattedPhone, 
-        this.recaptchaVerifier
-      );
-
-      this.confirmationResult = confirmationResult;
+      console.log('📞 Calling signInWithPhoneNumber with:', { 
+        phone: formattedPhone, 
+        hasRecaptcha: !!this.recaptchaVerifier 
+      });
       
-      return {
-        success: true,
-        message: `SMS OTP sent to ${formattedPhone}`,
-        verificationId: confirmationResult.verificationId
-      };
+      try {
+        // Add timeout to prevent hanging
+        const confirmationResult = await Promise.race([
+          signInWithPhoneNumber(auth, formattedPhone, this.recaptchaVerifier),
+          new Promise((_, reject) => 
+            setTimeout(() => reject(new Error('Firebase SMS timeout after 30 seconds')), 30000)
+          )
+        ]);
+        
+        console.log('✅ signInWithPhoneNumber successful:', {
+          verificationId: confirmationResult.verificationId ? 'present' : 'missing',
+          confirmationResult: !!confirmationResult
+        });
+
+        this.confirmationResult = confirmationResult;
+        
+        return {
+          success: true,
+          message: `SMS OTP sent to ${formattedPhone}`,
+          verificationId: confirmationResult.verificationId
+        };
+      } catch (signInError) {
+        console.error('❌ signInWithPhoneNumber failed:', signInError);
+        throw signInError; // Re-throw to be caught by outer catch
+      }
 
     } catch (error) {
       console.error('❌ SMS OTP Error:', error);

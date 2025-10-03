@@ -1,6 +1,5 @@
 const Item = require("../../models/Item");
 const { ApiResponse } = require("../../utils/ApiResponse");
-const { transformItemWithFreshUrls } = require("../../utils/ImageUrlHelper");
 const { generateSKU, ensureValidSKUs, validateProductForLive } = require("../../utils/skuUtils");
 
 // Create basic product (Phase 1 of the new flow)
@@ -246,18 +245,13 @@ const getAllItems = async (req, res) => {
       .populate('categoryId')
       .populate('subCategoryId');
 
-    // Transform items with fresh image URLs
-    const itemsWithFreshUrls = await Promise.all(
-      items.map(item => transformItemWithFreshUrls(item))
-    );
-
     // Get total count for pagination
     const total = await Item.countDocuments(filter);
 
     res.status(200).json(
       ApiResponse(
         {
-          items: itemsWithFreshUrls,
+          items,
           pagination: {
             currentPage: parseInt(page),
             totalPages: Math.ceil(total / parseInt(limit)),
@@ -294,11 +288,8 @@ const getItemById = async (req, res) => {
       );
     }
 
-    // Transform item with fresh image URLs
-    const itemWithFreshUrls = await transformItemWithFreshUrls(item);
-
     res.status(200).json(
-      ApiResponse(itemWithFreshUrls, "Product retrieved successfully", true, 200)
+      ApiResponse(item, "Product retrieved successfully", true, 200)
     );
   } catch (error) {
     console.error("Error getting item by ID:", error);
@@ -762,12 +753,8 @@ const searchProducts = async (req, res) => {
 
     console.log('🔍 Search found items:', items.length);
 
-    // Transform items with fresh URLs and match frontend expectations
-    const itemsWithFreshUrls = await Promise.all(
-      items.map(item => transformItemWithFreshUrls(item))
-    );
-    
-    const transformedProducts = itemsWithFreshUrls.map(item => {
+    // Transform items to match frontend expectations
+    const transformedProducts = items.map(item => {
       // Get the first available size for pricing
       const firstSize = item.sizes && item.sizes.length > 0 ? item.sizes[0] : null;
       const price = firstSize?.regularPrice || firstSize?.salePrice || item.price || 0;

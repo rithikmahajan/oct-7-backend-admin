@@ -73,6 +73,19 @@ const UploadCategory = () => {
       .catch((error) => console.error('UploadCategory: Fetch error:', error));
   }, [dispatch]); // Keep only dispatch dependency as it's stable
 
+  // Debug: Log categories data structure
+  useEffect(() => {
+    if (categories && categories.length > 0) {
+      console.log('UploadCategory: Categories data structure:', categories);
+      console.log('UploadCategory: First category:', categories[0]);
+      categories.forEach((category, index) => {
+        if (!category.name) {
+          console.warn(`UploadCategory: Category at index ${index} has no name property:`, category);
+        }
+      });
+    }
+  }, [categories]);
+
   // Handle success/error messages
   useEffect(() => {
     if (successMessage) {
@@ -254,10 +267,10 @@ const UploadCategory = () => {
   };
 
   const handleEdit = (categoryId) => {
-    const categoryToEdit = categories.find(cat => cat._id === categoryId || cat.id === categoryId);
+    const categoryToEdit = (categories || []).find(cat => cat._id === categoryId || cat.id === categoryId);
     if (categoryToEdit) {
       setEditingCategory(categoryToEdit);
-      updateFormData('newCategoryName', categoryToEdit.name);
+      updateFormData('newCategoryName', categoryToEdit.name || '');
       updateFormData('newCategoryDescription', categoryToEdit.description || '');
       updateFormData('uploadedImage', categoryToEdit.imageUrl);
       updateFormData('imageFile', null); // Reset file for editing
@@ -296,7 +309,7 @@ const UploadCategory = () => {
   };
 
   const handleDelete = (categoryId) => {
-    const categoryToDelete = categories.find(cat => cat._id === categoryId || cat.id === categoryId);
+    const categoryToDelete = (categories || []).find(cat => cat._id === categoryId || cat.id === categoryId);
     if (categoryToDelete) {
       setDeletingCategory(categoryToDelete);
       openModal('delete');
@@ -327,9 +340,13 @@ const UploadCategory = () => {
   };
 
   // Computed values
-  const filteredCategories = categories.filter(category =>
-    category.name.toLowerCase().includes(formData.searchTerm.toLowerCase())
-  );
+  const filteredCategories = (categories || []).filter(category => {
+    // Safely handle cases where category.name might be undefined or null
+    const categoryName = category?.name || '';
+    const searchTerm = formData?.searchTerm || '';
+    
+    return categoryName.toLowerCase().includes(searchTerm.toLowerCase());
+  });
 
   // Component renderers
   const renderImageUploadSection = (title = "Upload image") => (
@@ -558,9 +575,9 @@ const UploadCategory = () => {
                   className="appearance-none bg-white border border-gray-300 rounded-lg px-4 py-3 pr-8 text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-48"
                 >
                   <option value="Category" disabled>Category</option>
-                  {categories.map((category) => (
-                    <option key={category._id || category.id} value={category.name}>
-                      {category.name}
+                  {(categories || []).map((category) => (
+                    <option key={category._id || category.id} value={category?.name || ''}>
+                      {category?.name || 'Unnamed Category'}
                     </option>
                   ))}
                 </select>
@@ -624,7 +641,7 @@ const UploadCategory = () => {
                       <div className="w-16 h-16 bg-gray-100 rounded-lg overflow-hidden">
                         <img
                           src={category.imageUrl || '/api/placeholder/64/64'}
-                          alt={category.name}
+                          alt={category?.name || 'Category Image'}
                           className="w-full h-full object-cover"
                           onError={(e) => {
                             e.target.src = '/api/placeholder/64/64';
@@ -636,7 +653,7 @@ const UploadCategory = () => {
                     {/* Category Column */}
                     <div className="col-span-6">
                       <p className="text-base font-medium text-gray-900">
-                        {category.name}
+                        {category?.name || 'Unnamed Category'}
                       </p>
                     </div>
 

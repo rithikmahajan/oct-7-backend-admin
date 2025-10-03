@@ -1,732 +1,343 @@
-# 🚀 Yoraa Backend API - Frontend Connection Guide
+# Frontend Team Local Network Connection Guide
 
-> **Last Updated:** October 2, 2025  
-> **Backend Status:** ✅ LIVE & OPERATIONAL  
-> **Database:** ✅ MongoDB Atlas (Cloud)  
+## 🌐 Network Configuration Overview
 
----
+**Backend Server IP**: `192.168.1.53`
+**Production Backend**: `https://yoraa.in.net/api`
+**Frontend Local**: `http://localhost:3000`
+**Admin Phone**: `8717000084`
 
-## 📡 **Server Information**
+## 📋 Prerequisites
 
-| Detail | Value |
-|--------|-------|
-| **Base URL** | `http://185.193.19.244:8000` |
-| **Server IP** | `185.193.19.244` |
-| **Port** | `8000` |
-| **Protocol** | HTTP |
-| **Status** | ✅ Online |
-| **Database** | MongoDB Atlas (Cloud) |
-| **Storage** | AWS S3 Compatible (Contabo) |
-
----
-
-## 🔗 **API Endpoints Overview**
-
-### **Base URL for all requests:**
-```
-http://185.193.19.244:8000/api
-```
-
-### **Core Endpoints:**
-
-| Endpoint | Method | Description | Status |
-|----------|--------|-------------|---------|
-| `/categories` | GET | Get all categories | ✅ Working |
-| `/subcategories` | GET | Get all subcategories | ✅ Working |
-| `/items` | GET | Get all products/items | ✅ Working |
-| `/auth/login` | POST | User authentication | ✅ Working |
-| `/auth/register` | POST | User registration | ✅ Working |
-| `/cart` | GET/POST/PUT/DELETE | Cart operations | ✅ Working |
-| `/wishlist` | GET/POST/DELETE | Wishlist operations | ✅ Working |
-| `/orders` | GET/POST | Order management | ✅ Working |
-| `/payment` | POST | Payment processing | ✅ Working |
-| `/users/profile` | GET/PUT | User profile | ✅ Working |
-
----
-
-## 🧪 **Quick API Tests**
-
-### **1. Test Categories (No Auth Required)**
+### 1. Required Software
 ```bash
-curl "http://185.193.19.244:8000/api/categories"
+# Install Node.js 18+ and npm
+node --version  # Should be 18+
+npm --version   # Should be 8+
+
+# Install Git
+git --version
 ```
 
-**Expected Response:**
-```json
-{
-  "success": true,
-  "message": "Categories fetched successfully",
-  "data": [
-    {
-      "_id": "68d920d58417b843fc90c078",
-      "name": "kids",
-      "description": "",
-      "imageUrl": "https://usc1.contabostorage.com/yoraa-contabo-s3-bucket/...",
-      "displayOrder": 0,
-      "createdAt": "2025-09-28T11:49:44.036Z",
-      "updatedAt": "2025-09-28T11:49:44.036Z"
-    }
-  ],
-  "statusCode": 200
-}
-```
+### 2. Network Access
+- Connect to the same WiFi network as backend server (`192.168.1.53`)
+- Ensure port `3000` is available for frontend development
+- Verify network connectivity to backend
 
-### **2. Test Subcategories**
+## 🚀 Setup Instructions
+
+### Step 1: Clone and Setup
 ```bash
-curl "http://185.193.19.244:8000/api/subcategories"
+# Clone the frontend repository
+git clone [your-frontend-repo-url]
+cd final
+
+# Install dependencies
+npm install
+
+# Verify installation
+npm list --depth=0
 ```
 
-### **3. Test Items/Products**
+### Step 2: Environment Configuration
+
+Create `.env.local` file in the `final` directory:
 ```bash
-curl "http://185.193.19.244:8000/api/items"
+# .env.local
+VITE_NODE_ENV=development
+VITE_API_BASE_URL=http://192.168.1.53:8000/api
+VITE_BACKEND_URL=http://192.168.1.53:8000
 ```
 
----
+### Step 3: Update API Configuration (if needed)
 
-## 🔐 **Authentication**
-
-### **Login Endpoint:**
-```
-POST http://185.193.19.244:8000/api/auth/login
-```
-
-**Request Body:**
-```json
-{
-  "email": "user@example.com",
-  "password": "userpassword"
-}
-```
-
-**Response:**
-```json
-{
-  "success": true,
-  "message": "Login successful",
-  "data": {
-    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-    "user": {
-      "_id": "user_id",
-      "email": "user@example.com",
-      "name": "User Name"
-    }
-  }
-}
-```
-
-### **Using Authentication Token:**
-For authenticated requests, include the token in headers:
+Update `final/src/config/api.js` (if exists):
 ```javascript
-headers: {
-  'Authorization': 'Bearer YOUR_JWT_TOKEN_HERE',
-  'Content-Type': 'application/json'
-}
-```
+const API_BASE_URL = process.env.VITE_API_BASE_URL || 'http://192.168.1.53:8000/api';
 
----
-
-## 📱 **React Native Integration**
-
-### **Base API Service:**
-```javascript
-const API_BASE_URL = 'http://185.193.19.244:8000/api';
-
-class ApiService {
-  constructor() {
-    this.baseURL = API_BASE_URL;
-  }
-
-  async request(endpoint, options = {}) {
-    const url = `${this.baseURL}${endpoint}`;
-    const token = await AsyncStorage.getItem('authToken');
-    
-    const config = {
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token && { Authorization: `Bearer ${token}` }),
-      },
-      ...options,
-    };
-
-    try {
-      const response = await fetch(url, config);
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error('API Error:', error);
-      throw error;
-    }
-  }
-
-  // Categories
-  async getCategories() {
-    return this.request('/categories');
-  }
-
-  // Subcategories
-  async getSubcategories() {
-    return this.request('/subcategories');
-  }
-
-  // Items/Products
-  async getItems(page = 1, limit = 10) {
-    return this.request(`/items?page=${page}&limit=${limit}`);
-  }
-
-  // Authentication
-  async login(email, password) {
-    return this.request('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, password }),
-    });
-  }
-
-  async register(userData) {
-    return this.request('/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(userData),
-    });
-  }
-
-  // Cart operations
-  async getCart() {
-    return this.request('/cart');
-  }
-
-  async addToCart(itemId, quantity = 1) {
-    return this.request('/cart', {
-      method: 'POST',
-      body: JSON.stringify({ itemId, quantity }),
-    });
-  }
-
-  // Wishlist operations
-  async getWishlist() {
-    return this.request('/wishlist');
-  }
-
-  async addToWishlist(itemId) {
-    return this.request('/wishlist', {
-      method: 'POST',
-      body: JSON.stringify({ itemId }),
-    });
-  }
-}
-
-export default new ApiService();
-```
-
-### **Usage Example:**
-```javascript
-import ApiService from './services/ApiService';
-
-// In your component
-const [categories, setCategories] = useState([]);
-const [loading, setLoading] = useState(true);
-
-useEffect(() => {
-  loadCategories();
-}, []);
-
-const loadCategories = async () => {
-  try {
-    setLoading(true);
-    const response = await ApiService.getCategories();
-    
-    if (response.success) {
-      setCategories(response.data);
-    } else {
-      console.error('Failed to load categories:', response.message);
-    }
-  } catch (error) {
-    console.error('Error loading categories:', error);
-  } finally {
-    setLoading(false);
-  }
-};
-```
-
----
-
-## 🎯 **Available Data Structure**
-
-### **Categories:**
-- **Count:** 3 categories (kids, women, men)
-- **Fields:** `_id`, `name`, `description`, `imageUrl`, `displayOrder`, `createdAt`, `updatedAt`
-
-### **Subcategories:**
-- **Count:** 7+ subcategories (shirt, lower, tank tops, shugs, nikkar, hat, tracks)
-- **Fields:** `_id`, `name`, `description`, `categoryId`, `imageUrl`, `displayOrder`
-
-### **Items/Products:**
-- **Count:** 58+ products
-- **Fields:** `_id`, `itemId`, `productName`, `title`, `description`, `sizes`, `images`, `categoryId`, `subCategoryId`, `averageRating`, `status`
-
----
-
-## 🛡️ **Error Handling**
-
-### **Common Response Format:**
-```json
-{
-  "success": boolean,
-  "message": "string",
-  "data": object|array|null,
-  "statusCode": number
-}
-```
-
-### **Error Response Example:**
-```json
-{
-  "success": false,
-  "message": "Authentication required",
-  "data": null,
-  "statusCode": 401
-}
-```
-
-### **Recommended Error Handling:**
-```javascript
-const handleApiResponse = (response) => {
-  if (response.success) {
-    return response.data;
-  } else {
-    throw new Error(response.message || 'API request failed');
-  }
-};
-```
-
----
-
-## 🔍 **Testing Checklist**
-
-### **Before Integration:**
-- [ ] Test categories endpoint
-- [ ] Test subcategories endpoint  
-- [ ] Test items endpoint
-- [ ] Test login functionality
-- [ ] Verify image URLs are loading
-- [ ] Test pagination for items
-- [ ] Test cart operations
-- [ ] Test wishlist operations
-
-### **Test Commands:**
-```bash
-# Test all main endpoints
-curl "http://185.193.19.244:8000/api/categories"
-curl "http://185.193.19.244:8000/api/subcategories" 
-curl "http://185.193.19.244:8000/api/items"
-
-# Test with pagination
-curl "http://185.193.19.244:8000/api/items?page=1&limit=5"
-```
-
-### 🔍 **API Response Examples**
-
-#### Categories API Response:
-```json
-{
-  "success": true,
-  "message": "Categories fetched successfully",
-  "data": [
-    {
-      "_id": "68d920ab8417b843fc90c06d",
-      "name": "men",
-      "description": "",
-      "imageUrl": "https://usc1.contabostorage.com/yoraa-contabo-s3-bucket/...",
-      "displayOrder": 0,
-      "createdAt": "2025-09-28T11:49:04.017Z",
-      "updatedAt": "2025-09-28T11:49:04.017Z"
-    },
-    {
-      "_id": "68d920c08417b843fc90c072",
-      "name": "women",
-      "description": "",
-      "imageUrl": "https://usc1.contabostorage.com/yoraa-contabo-s3-bucket/...",
-      "displayOrder": 0
-    },
-    {
-      "_id": "68d920d58417b843fc90c078",
-      "name": "kids",
-      "description": "",
-      "imageUrl": "https://usc1.contabostorage.com/yoraa-contabo-s3-bucket/...",
-      "displayOrder": 0
-    }
-  ]
-}
-```
-
-#### Items API Response:
-```json
-{
-  "success": true,
-  "message": "Items retrieved successfully",
-  "data": {
-    "items": [...], // Array of 58 products
-    "pagination": {
-      "currentPage": 1,
-      "totalPages": 6,
-      "totalItems": 58,
-      "hasNextPage": true,
-      "hasPrevPage": false
-    }
-  },
-  "statusCode": 200
-}
-```
-
----
-
-## 📊 **Database Information**
-
-- **Type:** MongoDB Atlas (Cloud)
-- **Total Documents:** 178+ documents
-- **Collections:** Categories, Subcategories, Items, Users, Cart, Wishlist, Orders
-- **Connection:** Stable cloud connection
-- **Backup:** Automated Atlas backups
-
----
-
-## 🚨 **Important Notes**
-
-1. **No HTTPS:** Currently using HTTP (not HTTPS) - ensure your app allows HTTP requests
-2. **CORS:** Configured for mobile app requests
-3. **Rate Limiting:** Standard rate limits applied
-4. **Image URLs:** All images are served from Contabo S3 with signed URLs
-5. **Authentication:** JWT tokens expire after 24 hours (configurable)
-
----
-
-## 🔧 **Troubleshooting**
-
-### **Connection Issues:**
-```javascript
-// Test basic connectivity
-fetch('http://185.193.19.244:8000/api/categories')
-  .then(response => response.json())
-  .then(data => console.log('Connection successful:', data))
-  .catch(error => console.error('Connection failed:', error));
-```
-
-### **Common Issues:**
-1. **Network timeout:** Check internet connection
-2. **CORS errors:** Ensure proper headers
-3. **401 Unauthorized:** Check authentication token
-4. **404 Not Found:** Verify endpoint URLs
-5. **500 Server Error:** Check request format
-
----
-
-## 📞 **Support**
-
-- **Backend Developer:** Available for integration support
-- **API Documentation:** This document covers all endpoints
-- **Response Format:** Consistent JSON responses
-- **Status Monitoring:** Backend is monitored 24/7
-
----
-
-## ✅ **Final Verification**
-
-**All systems are operational and ready for frontend integration!**
-
-- ✅ Server online at `185.193.19.244:8000`
-- ✅ MongoDB Atlas connected
-- ✅ All APIs responding correctly
-- ✅ Image storage working
-- ✅ Authentication system ready
-- ✅ 58+ products available
-- ✅ 3 categories with subcategories
-
-**Your TestFlight app should now work perfectly with this backend!**
-      "currentPage": 1,
-      "totalPages": 6,
-      "totalItems": 58,
-      "hasNextPage": true,
-      "hasPrevPage": false
-    }
-  },
-  "statusCode": 200
-}
-```
-
----
-
-## 🔐 **Authentication**
-
-The API supports multiple authentication methods:
-
-### JWT Authentication
-```javascript
-headers: {
-  'Authorization': 'Bearer YOUR_JWT_TOKEN'
-}
-```
-
-### Session-based Authentication
-```javascript
-headers: {
-  'x-session-id': 'YOUR_SESSION_ID'
-}
-```
-
----
-
-## 🛠 **Frontend Integration Steps**
-
-### 1. **Configure Base URL**
-```javascript
-const API_BASE_URL = 'http://185.193.19.244:8000';
-```
-
-### 2. **Create API Service**
-```javascript
-// api.js
-import axios from 'axios';
-
-const api = axios.create({
-  baseURL: 'http://185.193.19.244:8000',
+export const apiConfig = {
+  baseURL: API_BASE_URL,
   timeout: 10000,
   headers: {
     'Content-Type': 'application/json',
   }
-});
-
-// Add auth token if available
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('authToken');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
-
-export default api;
-```
-
-### 3. **Example API Calls**
-
-#### Fetch Categories
-```javascript
-const fetchCategories = async () => {
-  try {
-    const response = await api.get('/api/categories');
-    return response.data;
-  } catch (error) {
-    console.error('Error fetching categories:', error);
-    throw error;
-  }
 };
 ```
 
-#### Fetch Items with Pagination
-```javascript
-const fetchItems = async (page = 1, limit = 10) => {
-  try {
-    const response = await api.get(`/api/items?page=${page}&limit=${limit}`);
-    return response.data;
-  } catch (error) {
-    console.error('Error fetching items:', error);
-    throw error;
-  }
-};
+## 🏃‍♂️ Running the Frontend
+
+### Development Server
+```bash
+cd final
+npm run dev
 ```
 
-#### Add to Cart
+**Expected Output:**
+```
+  Local:   http://localhost:3000/
+  Network: http://192.168.1.53:3000/
+  
+  ready in 1234ms.
+```
+
+### Production Build (for testing)
+```bash
+# Build for production
+npm run build
+
+# Preview production build locally
+npm run preview
+```
+
+## 🔧 Network Testing
+
+### 1. Test Backend Connectivity
+```bash
+# Test from your machine
+curl http://192.168.1.53:8000/api/health
+
+# Expected response:
+# {"success":true,"status":"healthy","message":"API is operational"}
+```
+
+### 2. Test Frontend to Backend Communication
+
+Open browser console and test:
 ```javascript
-const addToCart = async (itemId, quantity = 1) => {
+// Test API call from frontend
+fetch('http://192.168.1.53:8000/api/health')
+  .then(response => response.json())
+  .then(data => console.log('Backend Response:', data))
+  .catch(error => console.error('Connection Error:', error));
+```
+
+## 🔐 Firebase Authentication Setup
+
+### Current Configuration
+- **Project ID**: `yoraa-android-ios`
+- **Auth Domain**: `yoraa-android-ios.firebaseapp.com`
+- **Admin Phone**: `+918717000084`
+- **Test OTP Code**: `123456`
+
+### Firebase Console Access Required
+1. Request access to Firebase Console from admin
+2. Verify test phone number configuration:
+   - Go to Authentication → Sign-in method → Phone
+   - Ensure `+918717000084` is configured with test code `123456`
+
+## 📱 Testing Authentication Flow
+
+### 1. Admin Login Test
+```bash
+# Visit frontend
+open http://localhost:3000
+
+# Navigate to admin login
+# Enter phone: 8717000084
+# Enter OTP: 123456 (test code)
+```
+
+### 2. API Integration Test
+```javascript
+// Test send OTP
+const sendOTP = async () => {
   try {
-    const response = await api.post('/api/cart/add', {
-      itemId,
-      quantity
+    const response = await fetch('http://192.168.1.53:8000/api/auth/send-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phoneNumber: '+918717000084' })
     });
-    return response.data;
+    const data = await response.json();
+    console.log('OTP Response:', data);
   } catch (error) {
-    console.error('Error adding to cart:', error);
-    throw error;
+    console.error('OTP Error:', error);
   }
+};
+
+sendOTP();
+```
+
+## 🛠️ Development Workflow
+
+### Hot Reload Development
+```bash
+# Start development server with network access
+npm run dev -- --host 0.0.0.0
+
+# This allows other devices on network to access:
+# http://192.168.1.53:3000
+```
+
+### Network Debugging
+```bash
+# Check network connectivity
+ping 192.168.1.53
+
+# Test port accessibility
+telnet 192.168.1.53 8000
+
+# Monitor network requests
+# Use browser DevTools → Network tab
+```
+
+## 🔍 Troubleshooting
+
+### Common Issues
+
+#### 1. CORS Errors
+**Problem**: Cross-origin requests blocked
+**Solution**: Backend should have CORS configured for your IP
+
+#### 2. Network Timeout
+**Problem**: Connection timeout to `192.168.1.53`
+**Solutions**:
+- Verify same WiFi network
+- Check firewall settings
+- Test with `ping 192.168.1.53`
+
+#### 3. Firebase Auth Errors
+**Problem**: Firebase authentication failing
+**Solutions**:
+- Verify Firebase Console test phone setup
+- Check browser console for Firebase errors
+- Ensure proper Firebase config
+
+#### 4. API 404 Errors
+**Problem**: API endpoints not found
+**Solutions**:
+- Verify backend is running: `curl http://192.168.1.53:8000/api/health`
+- Check API endpoint paths
+- Verify environment variables
+
+### Network Configuration Check
+```bash
+# Verify your network setup
+ipconfig getifaddr en0  # macOS
+ip route get 1 | awk '{print $7}' # Linux
+ipconfig | findstr IPv4 # Windows
+
+# Should be in 192.168.1.x range
+```
+
+## 📋 Development Checklist
+
+### Before Starting Development
+- [ ] Connected to same WiFi network
+- [ ] Node.js 18+ installed
+- [ ] Repository cloned
+- [ ] Dependencies installed (`npm install`)
+- [ ] Environment file created (`.env.local`)
+- [ ] Backend connectivity tested
+- [ ] Firebase Console access confirmed
+
+### During Development
+- [ ] Frontend running on `http://localhost:3000`
+- [ ] Backend accessible at `http://192.168.1.53:8000`
+- [ ] Hot reload working
+- [ ] API calls successful
+- [ ] Firebase auth functional
+- [ ] Browser console checked for errors
+
+### Testing Authentication
+- [ ] Admin login form loads
+- [ ] Phone number `8717000084` displays correctly
+- [ ] OTP request works
+- [ ] Test code `123456` authenticates
+- [ ] Admin dashboard accessible
+- [ ] JWT token stored properly
+
+## 🚨 Important Notes
+
+1. **Network Stability**: Ensure stable WiFi connection throughout development
+2. **IP Changes**: If `192.168.1.53` changes, update all configuration files
+3. **Firewall**: Backend server firewall should allow connections from your IP
+4. **Firebase Limits**: Test phone numbers have usage limits in Firebase
+5. **Production vs Development**: Always test with local backend first
+
+## 📞 Support Contacts
+
+**Backend Team**: For API issues, server connectivity
+**Firebase Admin**: For authentication configuration
+**Network Admin**: For WiFi/network access issues
+
+---
+
+**Quick Start Command**:
+```bash
+cd final && npm install && npm run dev
+```
+
+**Test URL**: http://localhost:3000
+**Backend Health**: http://192.168.1.53:8000/api/health
+
+## 🔧 Advanced Configuration
+
+### For Team Collaboration
+
+If multiple frontend developers need access:
+
+```bash
+# Start with network binding (allows team access)
+npm run dev -- --host 0.0.0.0 --port 3000
+
+# Other team members can access:
+# http://192.168.1.53:3000
+```
+
+### Proxy Configuration (Alternative)
+
+If direct API calls fail, update `vite.config.js`:
+```javascript
+export default defineConfig({
+  server: {
+    proxy: {
+      '/api': {
+        target: 'http://192.168.1.53:8000',
+        changeOrigin: true,
+        secure: false
+      }
+    }
+  }
+});
+```
+
+### Mobile Development Setup
+
+For React Native testing:
+```javascript
+// config/api.js
+const getApiUrl = () => {
+  if (__DEV__) {
+    return 'http://192.168.1.53:8000/api';  // Local network
+  }
+  return 'https://yoraa.in.net/api';         // Production
 };
 ```
 
----
+## 🔄 Environment Switching
 
-## 🎯 **Key Features Available**
-
-### ✅ **Product Management**
-- Categories with images
-- Subcategories with relationships
-- Full product catalog with variants
-- Size charts and specifications
-- Product images via S3 CDN
-
-### ✅ **User Features**
-- Shopping cart management
-- Wishlist functionality
-- User authentication
-- Order management
-- Address management
-
-### ✅ **E-commerce Features**
-- Payment processing (Razorpay)
-- Shipping calculations
-- Promo codes and discounts
-- Reviews and ratings
-- Search functionality
-
----
-
-## 🔧 **Environment Configuration**
-
-### Database
-- **Type**: MongoDB Atlas (Cloud)
-- **Connection**: Automatic via backend
-- **Data**: 178 documents migrated successfully
-
-### File Storage
-- **Type**: S3-compatible (Contabo)
-- **CDN**: Image URLs with pre-signed access
-- **Categories**: All images accessible via HTTPS
-
-### Server Infrastructure
-- **Provider**: Contabo VPS
-- **IP**: 185.193.19.244
-- **Port**: 8000
-- **Process Manager**: PM2 (2 instances)
-- **Uptime**: 24/7 monitoring
-
----
-
-## 🚨 **Error Handling**
-
-### Common Response Format
-```json
-{
-  "success": boolean,
-  "message": string,
-  "data": any,
-  "statusCode": number
-}
-```
-
-### Error Responses
-```json
-{
-  "success": false,
-  "message": "Error description",
-  "data": null,
-  "statusCode": 400/401/404/500
-}
-```
-
-### Frontend Error Handling
-```javascript
-api.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    const message = error.response?.data?.message || 'Something went wrong';
-    console.error('API Error:', message);
-    // Handle specific error codes
-    if (error.response?.status === 401) {
-      // Redirect to login
-    }
-    return Promise.reject(error);
-  }
-);
-```
-
----
-
-## 📱 **React Native Specific Notes**
-
-### Network Configuration
-```javascript
-// For React Native, ensure network permissions
-// In iOS Info.plist, add:
-<key>NSAppTransportSecurity</key>
-<dict>
-  <key>NSAllowsArbitraryLoads</key>
-  <true/>
-</dict>
-```
-
-### Testing on Device
-```javascript
-// Use the actual IP instead of localhost
-const API_BASE_URL = __DEV__ 
-  ? 'http://185.193.19.244:8000'  // Development
-  : 'http://185.193.19.244:8000'; // Production (same for now)
-```
-
----
-
-## 🧪 **Testing & Verification**
-
-### Quick API Test
+### Development Environment
 ```bash
-# Test categories endpoint
-curl -X GET "http://185.193.19.244:8000/api/categories"
-
-# Test items endpoint
-curl -X GET "http://185.193.19.244:8000/api/items"
-
-# Health check
-curl -X GET "http://185.193.19.244:8000/health"
+# .env.development
+VITE_API_URL=http://192.168.1.53:8000/api
+VITE_WEBSOCKET_URL=ws://192.168.1.53:8000
+VITE_ENV=development
 ```
 
-### Expected Results
-- ✅ Categories: 3 items returned
-- ✅ Items: 58 products with pagination
-- ✅ Health: Server status and uptime
-
----
-
-## 📞 **Support & Troubleshooting**
-
-### Common Issues & Solutions
-
-1. **Connection Timeout**
-   - Check network connectivity
-   - Verify server is running: PM2 status shows "online"
-
-2. **Authentication Errors**
-   - Ensure JWT token is valid
-   - Check session ID format
-
-3. **Image Loading Issues**
-   - S3 URLs are pre-signed and temporary
-   - Images should load automatically
-
-### Server Status Check
+### Production Environment
 ```bash
-# Check if server is responding
-curl -I http://185.193.19.244:8000/health
+# .env.production
+VITE_API_URL=https://yoraa.in.net/api
+VITE_WEBSOCKET_URL=wss://yoraa.in.net
+VITE_ENV=production
 ```
 
----
+### Auto Environment Detection
+```javascript
+// utils/environment.js
+export const isProduction = import.meta.env.PROD;
+export const isDevelopment = import.meta.env.DEV;
+export const apiUrl = import.meta.env.VITE_API_URL;
 
-## 📈 **Performance Notes**
-
-- **Response Times**: < 500ms for most endpoints
-- **Image CDN**: Optimized S3 delivery
-- **Database**: MongoDB Atlas with indexing
-- **Caching**: Implemented for frequent queries
-
----
-
-## 🔄 **Recent Updates**
-
-**October 2, 2025**
-- ✅ Full backend redeployment completed
-- ✅ MongoDB Atlas migration verified
-- ✅ All 58 products accessible
-- ✅ S3 image URLs functional
-- ✅ PM2 processes stable
-
----
-
-## 🎉 **Ready for Frontend Integration!**
-
-Your backend is fully operational and ready for frontend integration. All APIs are tested and working with the cloud database. The TestFlight error should be completely resolved now.
-
-**Contact**: If you need any additional endpoints or modifications, let me know!
+console.log('Environment:', { isProduction, isDevelopment, apiUrl });
+```

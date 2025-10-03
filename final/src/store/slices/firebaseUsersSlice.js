@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import axios from 'axios';
+import environmentConfig from '../../config/environment';
 
 // Backend API endpoints
 console.log('🔧 Environment check:', {
@@ -8,8 +9,8 @@ console.log('🔧 Environment check:', {
   NODE_ENV: import.meta.env.NODE_ENV
 });
 
-// Force correct API URL for now
-const API_BASE_URL = 'http://localhost:8080/api';
+// Use environment configuration instead of hardcoded URL
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || environmentConfig.apiUrl;
 console.log('🔧 Final API_BASE_URL:', API_BASE_URL);
 
 // Get admin token from localStorage or environment

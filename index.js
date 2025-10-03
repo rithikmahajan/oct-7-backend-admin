@@ -1,5 +1,5 @@
-// Load environment variables from a .env file into process.env
-require("dotenv").config();
+// Load environment configuration (includes dotenv setup)
+const config = require('./src/config/environment');
 
 // Import required dependencies
 const express = require("express"); // Express framework for building the server
@@ -46,43 +46,11 @@ const app = express();
 // Apply middleware
 app.use(morgan('dev')); // Use Morgan for HTTP request logging
 
-// Configure CORS to allow requests from frontend
-const corsOptions = {
-  origin: function (origin, callback) {
-    // Allow requests with no origin (like mobile apps or curl requests)
-    if (!origin) return callback(null, true);
-    
-    // Production and development origins
-    const allowedOrigins = [
-      // Development URLs
-      'http://localhost:3000', 'http://localhost:3001', 'http://localhost:3002', 'http://localhost:3003',
-      'http://127.0.0.1:3000', 'http://127.0.0.1:3001', 'http://127.0.0.1:3002', 'http://127.0.0.1:3003',
-      'http://192.168.1.7:5001', 'http://localhost:5001',
-      'http://192.168.1.7:8081', 'http://localhost:8081',
-      'http://192.168.1.7:3000', 'http://localhost:19006',
-      
-      // Production URLs (add your production domain)
-      'https://yourdomain.com',
-      'https://www.yourdomain.com',
-      
-      // Mobile app origins (React Native doesn't send origin header)
-      null, // This allows mobile apps
-    ];
-    
-    // Check if origin is allowed or if it's a mobile app (no origin)
-    if (allowedOrigins.indexOf(origin) !== -1 || !origin) {
-      callback(null, true);
-    } else {
-      console.log('CORS blocked origin:', origin);
-      callback(new Error('Not allowed by CORS'));
-    }
-  },
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'User-Agent'],
-};
+// Validate environment configuration
+config.validate();
 
-app.use(cors(corsOptions)); // Enable CORS for all routes to allow cross-origin requests
+// Configure CORS using environment config
+app.use(cors(config.cors)); // Enable CORS for all routes to allow cross-origin requests
 app.use(express.json({ limit: '10mb' })); // Parse incoming JSON requests with increased size limit
 app.use(express.urlencoded({ extended: true, limit: '10mb' })); // Parse URL-encoded data with extended option for complex objects
 
@@ -91,28 +59,13 @@ connectToDB();
 
 // Health check endpoints
 app.get('/', (req, res) => {
-    // Check if request is asking for JSON (API request)
-    if (req.headers.accept && req.headers.accept.includes('application/json')) {
-        res.json({
-            status: 'success',
-            message: 'Yoraa Backend API is running',
-            version: '1.0.0',
-            timestamp: new Date().toISOString(),
-            environment: process.env.NODE_ENV || 'development'
-        });
-    } else {
-        // For browser requests, return a simple message
-        res.send(`
-            <html>
-                <head><title>Yoraa API Server</title></head>
-                <body>
-                    <h1>Yoraa Backend API is running</h1>
-                    <p>API endpoints are available at <code>/api/*</code></p>
-                    <p>For mobile app integration, use base URL: <code>http://185.193.19.244:8080/api</code></p>
-                </body>
-            </html>
-        `);
-    }
+    res.json({
+        status: 'success',
+        message: 'Yoraa Backend API is running',
+        version: '1.0.0',
+        timestamp: new Date().toISOString(),
+        environment: process.env.NODE_ENV || 'development'
+    });
 });
 
 // API Health endpoints for frontend
@@ -280,19 +233,12 @@ app.use('/api/*', (err, req, res, next) => {
   });
 });
 
-// Start the server on port 3001 to avoid conflicts with frontend
-const PORT = process.env.PORT || 3001;
-const HOST = '0.0.0.0'; // Listen on all interfaces to allow external connections
-
-app.listen(PORT, HOST, () => {
-    console.log(`🚀 Yoraa Backend Server LIVE on http://${HOST}:${PORT}`);
-    console.log(`🌐 Frontend Access: http://localhost:${PORT}`);
-    console.log(`📱 Network Access: http://192.168.1.65:${PORT}`);
+// Start the server using environment configuration
+app.listen(config.server.port, config.server.host, () => {
+    console.log(`🚀 Yoraa Backend Server LIVE on http://${config.server.host}:${config.server.port}`);
+    console.log(`🌐 Environment: ${config.server.environment}`);
+    console.log(`🔗 API Base URL: ${config.api.baseUrl}`);
+    console.log(`� Database: ${config.database.uri.includes('localhost') ? 'Local MongoDB' : 'Remote MongoDB'}`);
     console.log(`✅ All APIs Ready: Shiprocket + Authentication + E-commerce`);
     console.log(`🔐 Auth Modes: Guest Users + Authenticated Users`);
-    
-    // Emit ready signal for PM2
-    if (process.send) {
-        process.send('ready');
-    }
 });

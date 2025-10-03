@@ -1,13 +1,10 @@
 import axios from 'axios';
+import environmentConfig from '../config/environment';
 
-let baseURL = import.meta.env.VITE_API_BASE_URL;
-if (!baseURL || baseURL.includes('3000') || baseURL.includes('3001') || baseURL.includes('localhost')) {
-  baseURL = 'http://185.193.19.244:8000/api';
-}
+// Use environment configuration for API URL
+const baseURL = import.meta.env.VITE_API_BASE_URL || environmentConfig.apiUrl;
 
-// Force production API URL for now
-baseURL = 'http://185.193.19.244:8000/api';
-
+console.log('🔧 Environment:', environmentConfig.environment);
 console.log('🔧 API Base URL:', baseURL);
 
 const API = axios.create({

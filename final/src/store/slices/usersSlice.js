@@ -143,7 +143,7 @@ const syncFirebaseAuthToFirestore = async () => {
         firebaseId: 'sample_google_user_1',
         name: 'Ritik Mahajan (Admin)',
         email: 'rithikmahajan27@gmail.com',
-        phone: '+917006114695',
+        phone: '+918717000084',
         dateOfBirth: '1995-01-01',
         address: 'Admin Address - Sample',
         userName: 'rithikmahajan27',

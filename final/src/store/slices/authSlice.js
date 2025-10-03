@@ -112,6 +112,62 @@ export const resendOTP = createAsyncThunk(
   }
 );
 
+// Generate OTP for phone number
+export const generateOTP = createAsyncThunk(
+  'auth/generateOTP',
+  async (phoneNumber, { rejectWithValue }) => {
+    try {
+      const result = await apiCall(authAPI.generateOTP, phoneNumber);
+      if (result.success) {
+        return result.data;
+      } else {
+        return rejectWithValue(result.message);
+      }
+    } catch (error) {
+      return rejectWithValue(error.message || 'Failed to generate OTP');
+    }
+  }
+);
+
+// Login with phone and OTP
+export const loginWithOTP = createAsyncThunk(
+  'auth/loginWithOTP',
+  async ({ phoneNumber, otp }, { rejectWithValue }) => {
+    try {
+      const result = await apiCall(authAPI.verifyOTP, { phoneNumber, otp });
+      if (result.success) {
+        // Store token and user data
+        localStorage.setItem('authToken', result.data.token);
+        localStorage.setItem('userData', JSON.stringify(result.data.user));
+        return result.data;
+      } else {
+        return rejectWithValue(result.message);
+      }
+    } catch (error) {
+      return rejectWithValue(error.message || 'OTP login failed');
+    }
+  }
+);
+
+// Firebase OTP verification
+export const verifyFirebaseOTP = createAsyncThunk(
+  'auth/verifyFirebaseOTP',
+  async ({ idToken, phoneNumber }, { rejectWithValue }) => {
+    try {
+      const result = await apiCall(authAPI.verifyFirebaseOTP, { idToken, phoneNumber });
+      if (result.success) {
+        localStorage.setItem('authToken', result.data.token);
+        localStorage.setItem('userData', JSON.stringify(result.data.user));
+        return result.data;
+      } else {
+        return rejectWithValue(result.message);
+      }
+    } catch (error) {
+      return rejectWithValue(error.message || 'Firebase OTP verification failed');
+    }
+  }
+);
+
 // Initial state
 const initialState = {
   user: null,
@@ -276,6 +332,60 @@ const authSlice = createSlice({
       .addCase(resendOTP.rejected, (state, action) => {
         state.isLoading = false;
         state.error = action.payload;
+      })
+      
+      // Generate OTP cases
+      .addCase(generateOTP.pending, (state) => {
+        state.isLoading = true;
+        state.error = null;
+      })
+      .addCase(generateOTP.fulfilled, (state, action) => {
+        state.isLoading = false;
+        state.otpSent = true;
+        state.error = null;
+      })
+      .addCase(generateOTP.rejected, (state, action) => {
+        state.isLoading = false;
+        state.error = action.payload;
+        state.otpSent = false;
+      })
+      
+      // Login with OTP cases
+      .addCase(loginWithOTP.pending, (state) => {
+        state.isLoading = true;
+        state.error = null;
+      })
+      .addCase(loginWithOTP.fulfilled, (state, action) => {
+        state.isLoading = false;
+        state.isAuthenticated = true;
+        state.user = action.payload.user;
+        state.token = action.payload.token;
+        state.otpVerified = true;
+        state.error = null;
+      })
+      .addCase(loginWithOTP.rejected, (state, action) => {
+        state.isLoading = false;
+        state.error = action.payload;
+        state.isAuthenticated = false;
+      })
+      
+      // Firebase OTP cases
+      .addCase(verifyFirebaseOTP.pending, (state) => {
+        state.isLoading = true;
+        state.error = null;
+      })
+      .addCase(verifyFirebaseOTP.fulfilled, (state, action) => {
+        state.isLoading = false;
+        state.isAuthenticated = true;
+        state.user = action.payload.user;
+        state.token = action.payload.token;
+        state.otpVerified = true;
+        state.error = null;
+      })
+      .addCase(verifyFirebaseOTP.rejected, (state, action) => {
+        state.isLoading = false;
+        state.error = action.payload;
+        state.isAuthenticated = false;
       });
   },
 });

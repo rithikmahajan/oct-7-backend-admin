@@ -33,6 +33,6 @@ partnerRouter.patch('/:partnerId/toggle-status', checkAdminRole, partnerControll
 partnerRouter.delete('/:partnerId', checkAdminRole, partnerController.deletePartner);
 
 // Partner authentication routes (no admin required)
-partnerRouter.post('/auth/login', partnerController.partnerLogin);
+partnerRouter.post('/login', partnerController.partnerLogin);
 
 module.exports = partnerRouter;

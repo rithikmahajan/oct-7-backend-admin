@@ -8,7 +8,6 @@ import { restoreAuthFromStorage } from './slices/authSlice';
 import { restoreCartFromStorage } from './slices/cartSlice';
 import { restoreWishlistFromStorage } from './slices/wishlistSlice';
 import { restoreSaveForLaterFromStorage } from './slices/saveForLaterSlice';
-import { restoreRecentlyViewed } from './slices/itemSlice';
 import { restoreRecentSearches } from './slices/searchSlice';
 
 // Loading component for PersistGate
@@ -29,7 +28,6 @@ const StateInitializer = ({ children }) => {
     store.dispatch(restoreCartFromStorage());
     store.dispatch(restoreWishlistFromStorage());
     store.dispatch(restoreSaveForLaterFromStorage());
-    store.dispatch(restoreRecentlyViewed());
     store.dispatch(restoreRecentSearches());
   }, []);
 

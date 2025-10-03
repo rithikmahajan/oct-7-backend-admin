@@ -49,7 +49,7 @@ try {
 // Admin configuration
 export const ADMIN_CONFIG = {
   adminEmail: "rithikmahajan27@gmail.com",
-  adminPhone: "7006114695"
+  adminPhone: "8717000084"
 };
 
 // Check if user is admin

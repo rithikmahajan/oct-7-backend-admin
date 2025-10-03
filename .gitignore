@@ -49,3 +49,6 @@ coverage/
 # Firebase service account
 serviceAccountKey.json
 serviceAccountKey.json
+
+# Local Netlify folder
+.netlify

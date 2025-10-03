@@ -1,0 +1,38 @@
+🔥 FIREBASE CONSOLE UPDATE REQUIRED
+=====================================
+
+📱 NEW ADMIN PHONE NUMBER: 8717000084
+
+🔧 FIREBASE CONSOLE CONFIGURATION STEPS:
+1. Go to: https://console.firebase.google.com/project/yoraa-android-ios
+2. Navigation: Authentication > Settings > Sign-in method
+3. Scroll down to "Phone numbers for testing"
+4. UPDATE the test configuration:
+   
+   OLD CONFIGURATION:
+   - Phone: +917006114695
+   - Code: 123456
+   
+   NEW CONFIGURATION:
+   - Phone: +918717000084  
+   - Code: 123456
+   
+5. Save the configuration
+
+✅ UPDATED FILES:
+- final/src/config/firebase.js
+- final/src/config/firebaseConfig.js  
+- final/src/screens/AuthFlow.jsx
+- final/src/store/slices/usersSlice.js
+
+🧪 TESTING STEPS:
+1. Build and deploy frontend
+2. Enter phone number: 8717000084
+3. Complete reCAPTCHA
+4. Enter OTP: 123456 (test code)
+5. Should authenticate successfully
+
+📞 FOR REAL SMS TESTING:
+- Try the new number 8717000084 for actual SMS delivery
+- This number might have better carrier compatibility
+- If still no SMS, the test OTP (123456) will work reliably

@@ -3,22 +3,16 @@ const User = require('../models/User');
 
 // Middleware to check if the user has admin role
 const checkAdminRole = async (req, res, next) => {
-    // Extract token from Authorization header
-    const token = req.header('Authorization').replace('Bearer ', '');
-    console.log("token", token);
-
-    // If token is missing, deny access
-    if (!token) {
-        return res.status(401).json({ message: 'No token, authorization denied' });
-    }
-
     try {
-        // Verify the token using secret key
-        const decoded = jwt.verify(token, process.env.SECRET_KEY);
-        console.log("decoded", decoded);
+        // The verifyToken middleware should have already verified the token and attached user info
+        if (!req.user || !req.user._id) {
+            return res.status(401).json({ message: 'User authentication required' });
+        }
 
-        // Find user by ID from decoded token
-        const user = await User.findById(decoded._id);
+        console.log("checkAdminRole - req.user:", req.user);
+
+        // Find user by ID from the decoded token (attached by verifyToken middleware)
+        const user = await User.findById(req.user._id);
 
         // If user is not found
         if (!user) {
@@ -30,12 +24,14 @@ const checkAdminRole = async (req, res, next) => {
             return res.status(403).json({ message: 'Access denied, admin rights required' });
         }
 
-        // Attach user to request and continue
+        console.log("checkAdminRole - User is admin:", user.isAdmin);
+
+        // Update req.user with full user object and continue
         req.user = user;
         next();
     } catch (error) {
-        // If token verification fails
-        return res.status(401).json({ message: 'Unauthorized, invalid token' });
+        console.error("checkAdminRole error:", error);
+        return res.status(500).json({ message: 'Internal server error in admin check' });
     }
 };
 
