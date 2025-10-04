@@ -140,15 +140,27 @@ exports.createOrder = async (req, res) => {
     console.log("deliveryOption:", deliveryOption);
     console.log("userId:", userId);
 
-    // Validate required fields
+    // Enhanced field validation with detailed logging
+    console.log("🔍 REQUEST VALIDATION:");
+    console.log("Request body:", JSON.stringify(req.body, null, 2));
+    console.log("User from auth:", req.user ? { id: req.user._id, email: req.user.email } : "No user");
+    
     if (!amount || !cart || !staticAddress) {
       console.error("❌ Missing required fields:", {
         has_amount: !!amount,
+        amount_value: amount,
         has_cart: !!cart,
-        has_staticAddress: !!staticAddress
+        cart_length: cart ? cart.length : 0,
+        has_staticAddress: !!staticAddress,
+        staticAddress_keys: staticAddress ? Object.keys(staticAddress) : []
       });
       return res.status(400).json({ 
-        error: "Missing required fields: amount, cart, and staticAddress are required" 
+        error: "Missing required fields: amount, cart, and staticAddress are required",
+        details: {
+          amount: !!amount,
+          cart: !!cart && Array.isArray(cart) && cart.length > 0,
+          staticAddress: !!staticAddress
+        }
       });
     }
 

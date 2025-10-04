@@ -42,6 +42,10 @@ router
   // Retrieves all orders for the authenticated user (with currency conversion)
   .get("/getAllByUser", verifyToken, cartPricingMiddleware, getOrdersByUser)
 
+  // GET /api/orders/user
+  // Retrieves all orders for the authenticated user (frontend compatibility route)
+  .get("/user", verifyToken, cartPricingMiddleware, getOrdersByUser)
+
   // GET /api/orders/delivery-options
   // Get delivery options and currency info based on user location (PUBLIC - no auth required)
   // IMPORTANT: This route MUST be before /:orderId to prevent path conflicts

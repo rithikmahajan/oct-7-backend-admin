@@ -1220,17 +1220,16 @@ exports.getOrdersByUser = async (req, res) => {
     console.log("Orders retrieved:", orders.length);
     console.log("Orders Data:", JSON.stringify(orders, null, 2));
 
-    if (!orders.length) {
-      console.log("No active orders found.");
-      return res.status(404).json({ success: false, message: "No active orders found for this user" });
-    }
+    // Return response with orders array (empty if no orders found)
+    const message = orders.length > 0 ? "Orders fetched successfully" : "No orders found";
 
     res.status(200).json({
       success: true,
+      data: orders, // Changed from 'orders' to 'data' to match frontend expectations
       totalOrders,
       currentPage: page,
       totalPages: Math.ceil(totalOrders / limit),
-      orders,
+      message: message
     });
   } catch (error) {
     console.error("Error fetching orders:", error);
@@ -1437,10 +1436,8 @@ exports.getDeliveredOrdersByUser = async (req, res) => {
     console.log("Delivered Orders Retrieved:", orders.length);
     console.log("Orders Data:", JSON.stringify(orders, null, 2));
 
-    if (!orders.length) {
-      console.log("No delivered orders found.");
-      return res.status(404).json({ success: false, message: "No delivered orders found for this user" });
-    }
+    // Return response with orders array (empty if no orders found)
+    const message = orders.length > 0 ? "Delivered orders fetched successfully" : "No delivered orders found";
 
     res.status(200).json({
       success: true,
@@ -1448,6 +1445,7 @@ exports.getDeliveredOrdersByUser = async (req, res) => {
       currentPage: page,
       totalPages: Math.ceil(totalDeliveredOrders / limit),
       orders,
+      message: message
     });
   } catch (error) {
     console.error("Error fetching delivered orders:", error);
@@ -1489,13 +1487,8 @@ exports.getReturnOrdersByUser = async (req, res) => {
     console.log("Return Orders Retrieved:", returnOrders.length);
     console.log("Return Orders Data:", JSON.stringify(returnOrders, null, 2));
 
-    if (!returnOrders.length) {
-      console.log("No return orders found.");
-      return res.status(404).json({
-        success: false,
-        message: "No return orders found for this user",
-      });
-    }
+    // Return response with return orders array (empty if no orders found)
+    const message = returnOrders.length > 0 ? "Return orders fetched successfully" : "No return orders found";
 
     res.status(200).json({
       success: true,
@@ -1503,6 +1496,7 @@ exports.getReturnOrdersByUser = async (req, res) => {
       currentPage: page,
       totalPages: Math.ceil(totalReturnOrders / limit),
       returnOrders,
+      message: message
     });
   } catch (error) {
     console.error("Error fetching return orders:", error);
@@ -1548,13 +1542,8 @@ exports.getExchangeOrdersByUser = async (req, res) => {
     console.log("Exchange Orders Retrieved:", exchangeOrders.length);
     console.log("Exchange Orders Data:", JSON.stringify(exchangeOrders, null, 2));
 
-    if (!exchangeOrders.length) {
-      console.log("No exchange orders found.");
-      return res.status(404).json({
-        success: false,
-        message: "No exchange orders found for this user",
-      });
-    }
+    // Return response with exchange orders array (empty if no orders found)
+    const message = exchangeOrders.length > 0 ? "Exchange orders fetched successfully" : "No exchange orders found";
 
     res.status(200).json({
       success: true,
@@ -1562,6 +1551,7 @@ exports.getExchangeOrdersByUser = async (req, res) => {
       currentPage: page,
       totalPages: Math.ceil(totalExchangeOrders / limit),
       exchangeOrders,
+      message: message
     });
   } catch (error) {
     console.error("Error fetching exchange orders:", error);
