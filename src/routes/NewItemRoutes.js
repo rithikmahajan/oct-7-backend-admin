@@ -4,10 +4,60 @@ const newItemController = require("../controllers/itemController/NewItemControll
 const recommendationController = require("../controllers/itemController/RecommendationController");
 const { locationBasedPricingMiddleware } = require("../middleware/locationPricingMiddleware");
 
+// Import bundle routes
+const bundleRoutes = require("./BundleRoutes");
+
+// Bundle routes - must be before other routes to avoid conflicts with :itemId
+router.use("/bundles", bundleRoutes);
+
 // Search products endpoint - must be before other routes to avoid conflicts
 router.get("/search", (req, res) => {
   console.log("🔍 Search route hit with query:", req.query.query);
   newItemController.searchProducts(req, res);
+});
+
+// Sale endpoints - must be before other routes to avoid conflicts with /:itemId
+router.get("/sale", locationBasedPricingMiddleware, (req, res) => {
+  console.log("🏷️ Sale products route hit");
+  newItemController.getSaleProducts(req, res);
+});
+
+router.get("/sale/category/:categoryId", locationBasedPricingMiddleware, (req, res) => {
+  console.log("🏷️ Sale products by category route hit:", req.params.categoryId);
+  newItemController.getSaleProductsByCategory(req, res);
+});
+
+
+
+// Voice search endpoint - enhanced search for voice input
+// Supports both text queries and audio files (for future implementation)
+const multer = require('multer');
+const upload = multer({ 
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit for audio files
+  fileFilter: (req, file, cb) => {
+    // Accept audio files for future voice processing
+    if (file.mimetype.startsWith('audio/') || file.fieldname === 'text') {
+      cb(null, true);
+    } else {
+      cb(new Error('Only audio files are allowed for voice search'), false);
+    }
+  }
+});
+
+router.post("/voice-search", upload.single('audio'), (req, res) => {
+  console.log("🎤 Voice search route hit with:", { 
+    hasText: !!(req.body.query || req.body.text),
+    hasAudio: !!req.file,
+    audioSize: req.file ? req.file.size : 0
+  });
+  newItemController.voiceSearchProducts(req, res);
+});
+
+// Filtered items endpoint for frontend (PUBLIC - NO AUTH REQUIRED)
+router.get("/filtered", locationBasedPricingMiddleware, (req, res) => {
+  console.log("🔍 Filtered items route hit with params:", req.query);
+  newItemController.getFilteredItems(req, res);
 });
 
 // Phase 1: Create basic product
@@ -40,6 +90,16 @@ router.get("/subcategory/:subCategoryId", locationBasedPricingMiddleware, (req, 
 router.get("/latest-items/:subCategoryId", locationBasedPricingMiddleware, (req, res) => {
   newItemController.getLatestItemsBySubCategory(req, res);
 });
+
+// Arrangement routes (must be before /:itemId route to avoid conflicts)
+router.get("/categories-arrangement", newItemController.getCategoriesForArrangement);
+router.get("/items-arrangement", newItemController.getItemsForArrangement);
+router.put("/categories-display-order", newItemController.updateCategoriesDisplayOrder);
+router.put("/subcategories-display-order", (req, res) => {
+  console.log("🎯 ROUTE HIT: PUT /api/items/subcategories-display-order");
+  newItemController.updateSubCategoriesDisplayOrder(req, res);
+});
+router.put("/items-display-order", newItemController.updateItemsDisplayOrder);
 
 // Update category and subcategory assignment for an item
 router.put("/:itemId/category-assignment", (req, res) => {

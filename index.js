@@ -114,6 +114,10 @@ app.use("/api/address", addressRoutes); // User address management routes
 app.use("/api/razorpay", razorpayRoutes); // Payment processing routes using Razorpay
 app.use("/api/userProfile", userProfileRoutes); // User profile management routes
 
+// Test delivery configuration endpoint
+const testDeliveryRoutes = require("./src/routes/testDeliveryRoutes");
+app.use("/api", testDeliveryRoutes); // Test delivery options
+
 // Add specific /api/profile endpoint for frontend compatibility
 const { verifyToken } = require("./src/middleware/VerifyToken");
 const User = require("./src/models/User");

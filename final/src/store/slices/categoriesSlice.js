@@ -4,23 +4,61 @@ import { apiCall } from '../../api/utils';
 import { monitoredRequest } from '../../utils/errorMonitor.js';
 
 // Async thunks for category operations
+// Cache for categories to prevent over-fetching
+let categoriesCache = null;
+let cacheTimestamp = null;
+let lastRequestTimestamp = null;
+const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes cache
+const MIN_REQUEST_INTERVAL = 30 * 1000; // Minimum 30 seconds between API requests
+
 export const fetchCategories = createAsyncThunk(
   'categories/fetchCategories',
-  async (_, { rejectWithValue, getState }) => {
+  async (options = {}, { rejectWithValue, getState }) => {
     try {
       const requestKey = 'fetchCategories';
+      const { forceRefresh = false } = options;
       
       return await monitoredRequest(requestKey, async () => {
-        console.log('fetchCategories: Starting API call...');
+        console.log('🔍 fetchCategories: Starting API call...', {
+          timestamp: new Date().toISOString(),
+          forceRefresh,
+          stackTrace: new Error().stack?.split('\n').slice(1, 4).join('\n')
+        });
         
-        // Check if we already have categories in state
+        // Check cache first (unless forcing refresh)
+        const now = Date.now();
+        if (!forceRefresh && categoriesCache && cacheTimestamp && (now - cacheTimestamp < CACHE_DURATION)) {
+          const cacheAge = Math.floor((now - cacheTimestamp) / 1000);
+          console.log(`🔄 Using cached categories data (cache hit - ${cacheAge}s old)`);
+          return categoriesCache;
+        }
+        
+        // Throttle API requests to prevent spam
+        if (!forceRefresh && lastRequestTimestamp && (now - lastRequestTimestamp < MIN_REQUEST_INTERVAL)) {
+          const waitTime = Math.ceil((MIN_REQUEST_INTERVAL - (now - lastRequestTimestamp)) / 1000);
+          console.log(`⏰ Throttling request - please wait ${waitTime}s before next API call`);
+          // Return cached data if available, otherwise return current state
+          if (categoriesCache) {
+            return categoriesCache;
+          }
+          const currentState = getState();
+          return currentState.categories?.categories || [];
+        }
+        
+        // Check if we already have recent categories in state
         const currentState = getState();
-        if (currentState.categories?.items?.length > 0) {
-          console.log('🔄 Using cached categories data');
-          return currentState.categories.items;
+        const lastUpdated = currentState.categories?.lastUpdated;
+        if (!forceRefresh && currentState.categories?.categories?.length > 0 && lastUpdated) {
+          const stateAge = now - new Date(lastUpdated).getTime();
+          if (stateAge < CACHE_DURATION) {
+            const ageInSeconds = Math.floor(stateAge / 1000);
+            console.log(`🔄 Using recent state categories data (${ageInSeconds}s old)`);
+            return currentState.categories.categories;
+          }
         }
         
         console.log('🔍 Making fresh API call for categories');
+        lastRequestTimestamp = now; // Update request timestamp
         const response = await categoryAPI.getAllCategories();
         console.log('fetchCategories response:', response);
         
@@ -28,8 +66,14 @@ export const fetchCategories = createAsyncThunk(
         console.log('fetchCategories result:', result);
         
         if (result.success || response.status === 200) {
-          console.log('fetchCategories: Success, returning data:', result.data || result || []);
-          return result.data || result || [];
+          const categoriesData = result.data || result || [];
+          console.log('fetchCategories: Success, returning data:', categoriesData);
+          
+          // Update cache
+          categoriesCache = categoriesData;
+          cacheTimestamp = now;
+          
+          return categoriesData;
         } else {
           console.log('fetchCategories: API returned error:', result.message);
           throw new Error(result.message || 'Failed to fetch categories');
@@ -206,6 +250,7 @@ const initialState = {
   categories: [],
   categoriesLoading: false,
   categoriesError: null,
+  lastUpdated: null,
   
   // SubCategories
   subCategories: [],

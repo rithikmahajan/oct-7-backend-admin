@@ -110,7 +110,7 @@ export const updateBundleItemsOrder = createAsyncThunk(
   }
 );
 
-// Get items available for bundling
+// Get items available for bundling (legacy - keeping for compatibility)
 export const getItemsForBundling = createAsyncThunk(
   'productBundle/getItemsForBundling',
   async (params = {}, { rejectWithValue }) => {
@@ -123,6 +123,36 @@ export const getItemsForBundling = createAsyncThunk(
       console.error('❌ getItemsForBundling error:', error);
       return rejectWithValue(
         error.response?.data?.message || 'Failed to fetch items for bundling'
+      );
+    }
+  }
+);
+
+// Get subcategories by category ID
+export const getSubCategoriesByCategory = createAsyncThunk(
+  'productBundle/getSubCategoriesByCategory',
+  async (categoryId, { rejectWithValue }) => {
+    try {
+      const response = await API.get(`/subcategories/category/${categoryId}`);
+      return { categoryId, data: response.data };
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data?.message || 'Failed to fetch subcategories'
+      );
+    }
+  }
+);
+
+// Get items by subcategory ID  
+export const getItemsBySubCategory = createAsyncThunk(
+  'productBundle/getItemsBySubCategory',
+  async (subCategoryId, { rejectWithValue }) => {
+    try {
+      const response = await API.get(`/items/subcategory/${subCategoryId}`);
+      return { subCategoryId, data: response.data };
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data?.message || 'Failed to fetch items'
       );
     }
   }
@@ -172,6 +202,10 @@ const initialState = {
   availableItems: [],
   categories: [],
   subcategories: [],
+  
+  // Organized data by parent ID for efficient lookups
+  subcategoriesByCategory: {}, // categoryId -> subcategories[]
+  itemsBySubCategory: {}, // subCategoryId -> items[]
   
   // Pagination
   pagination: {
@@ -446,6 +480,36 @@ const productBundleSlice = createSlice({
         }
       })
       .addCase(getItemsForBundling.rejected, (state, action) => {
+        state.itemsLoading = false;
+        state.itemsError = action.payload;
+      })
+
+      // Get subcategories by category
+      .addCase(getSubCategoriesByCategory.pending, (state) => {
+        state.categoriesLoading = true;
+      })
+      .addCase(getSubCategoriesByCategory.fulfilled, (state, action) => {
+        state.categoriesLoading = false;
+        // Store subcategories for the specific category
+        state.subcategoriesByCategory = state.subcategoriesByCategory || {};
+        state.subcategoriesByCategory[action.payload.categoryId] = action.payload.data.data || [];
+      })
+      .addCase(getSubCategoriesByCategory.rejected, (state, action) => {
+        state.categoriesLoading = false;
+        state.categoriesError = action.payload;
+      })
+
+      // Get items by subcategory
+      .addCase(getItemsBySubCategory.pending, (state) => {
+        state.itemsLoading = true;
+      })
+      .addCase(getItemsBySubCategory.fulfilled, (state, action) => {
+        state.itemsLoading = false;
+        // Store items for the specific subcategory
+        state.itemsBySubCategory = state.itemsBySubCategory || {};
+        state.itemsBySubCategory[action.payload.subCategoryId] = action.payload.data.data || [];
+      })
+      .addCase(getItemsBySubCategory.rejected, (state, action) => {
         state.itemsLoading = false;
         state.itemsError = action.payload;
       })

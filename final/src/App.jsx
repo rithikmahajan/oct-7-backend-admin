@@ -20,12 +20,9 @@ import DashboardMarketplaceSync from "./pages/dashboardmarketplacesync";
 import DashboardUsers from "./pages/dashboardusers";
 import DashboardOrders from "./pages/dashboardorders";
 import DashboardProductData from "./pages/dashboardproductdata";
-import Orders from "./pages/Orders"; // Basic Orders component (fallback)
 import OrdersEnhanced from "./pages/OrdersEnhanced"; // Enhanced Orders component with Shiprocket integration
-import OrderDetails from "./pages/OrderDetails"; // Basic OrderDetails component (fallback)
 import AdminOrderDetails from "./pages/AdminOrderDetails"; // Enhanced OrderDetails component
-import ReturnOrders from "./pages/ReturnOrders"; // Basic ReturnOrders component (fallback)
-import ReturnOrdersNewAdvanced from "./pages/ReturnOrdersNewAdvanced"; // Most advanced ReturnOrders component
+import OrderReturns from "./pages/OrderReturns"; // Advanced order returns management
 import ExchangeOrders from "./pages/ExchangeOrders"; // New Exchange Orders component
 import Inbox from "./pages/Inbox";
 import BlockUser from "./pages/BlockUser";
@@ -34,6 +31,8 @@ import Products from "./pages/Products";
 import UploadCategory from "./pages/UploadCategory";
 import SubCategory from "./pages/SubCategory";
 import SingleProductUpload from "./components/SingleProductUpload";
+import NetworkDebug from "./pages/NetworkDebug";
+import Login from "./pages/Login";
 
 // NEW CLEAN COMPONENTS - Fixed infinite loop issues
 import ItemManagementNew from "./pages/ItemManagement_New";
@@ -157,12 +156,9 @@ const App = () => {
           {/* ===== ENHANCED ORDER MANAGEMENT ===== */}
           <Route path="/orders" element={<OrdersEnhanced />} /> {/* Enhanced with Shiprocket integration */}
           <Route path="/order-details/:orderId" element={<AdminOrderDetails />} /> {/* Enhanced admin order details */}
-          <Route path="/return-orders" element={<ReturnOrdersNewAdvanced />} /> {/* Most advanced return management */}
+          <Route path="/return-orders" element={<OrderReturns />} /> {/* Advanced order returns management */}
           
-          {/* ===== FALLBACK ORDER COMPONENTS ===== */}
-          <Route path="/orders-basic" element={<Orders />} /> {/* Basic orders fallback */}
-          <Route path="/order-details-basic/:orderId" element={<OrderDetails />} /> {/* Basic details fallback */}
-          <Route path="/return-orders-basic" element={<ReturnOrders />} /> {/* Basic returns fallback */}
+
           <Route path="/exchange-orders" element={<ExchangeOrders />} /> {/* New Exchange Orders */}
 
           {/* Chat Messages */}
@@ -183,6 +179,8 @@ const App = () => {
           <Route path="/save-for-later" element={<SaveForLaterPage />} />
           <Route path="/save-for-later-examples" element={<SaveForLaterExamples />} />
           <Route path="/upload-category" element={<UploadCategory />} />
+          <Route path="/network-debug" element={<NetworkDebug />} />
+          <Route path="/login" element={<Login />} />
           <Route path="/subcategory" element={<SubCategory />} />
           <Route
             path="/single-product-upload"

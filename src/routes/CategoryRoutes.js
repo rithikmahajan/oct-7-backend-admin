@@ -12,9 +12,19 @@ const checkAdminRole = require("../middleware/CheckAdminRole"); // Middleware to
 // Initialize an Express router instance
 const CategoryRouter = express.Router();
 
+// Import NewItemController for sale functionality
+const newItemController = require("../controllers/itemController/NewItemController");
+
 // Configure multer for in-memory storage (files are stored in memory, not on disk)
 const storage = multer.memoryStorage();
 const upload = multer({ storage }); // Multer instance for handling file uploads
+
+// GET /api/categories/sale
+// Gets categories that have sale products (PUBLIC - NO AUTH REQUIRED)
+CategoryRouter.get("/sale", (req, res) => {
+  console.log("🏷️ Sale categories route hit");
+  newItemController.getSaleCategories(req, res);
+});
 
 // POST /api/categories/
 // Creates a new category with an optional image upload (admin-only)

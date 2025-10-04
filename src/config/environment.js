@@ -35,7 +35,7 @@ class EnvironmentConfig {
     // Server Configuration
     get server() {
         return {
-            port: parseInt(process.env.PORT) || 8000,
+            port: parseInt(process.env.PORT) || 8081,
             host: process.env.HOST || '0.0.0.0',
             environment: this.environment,
             isDevelopment: this.environment === 'development',

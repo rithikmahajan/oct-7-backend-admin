@@ -7,6 +7,7 @@ const {
   adminUpdateOrderStatus,
   adminAcceptOrder,
   adminRejectOrder,
+  adminCancelOrder,
   adminGetOrderStatistics,
   adminBulkUpdateOrders,
   
@@ -25,7 +26,13 @@ const {
   // Exchange Management
   adminGetExchangeRequests,
   adminProcessExchangeRequest,
-  adminGetExchangeStats
+  adminGetExchangeStats,
+
+  // Shiprocket Integration
+  generateAWB,
+  trackShipmentByOrderId,
+  createShipment,
+  getShippingLabel
 } = require("../controllers/paymentController/OrderController");
 
 const { verifyToken } = require("../middleware/VerifyToken");
@@ -49,6 +56,45 @@ router.get("/orders", verifyToken, adminGetAllOrders);
 // GET /api/admin/orders/statistics - Get order statistics
 router.get("/orders/statistics", verifyToken, adminGetOrderStatistics);
 
+// GET /api/admin/orders/status-options - Get available status options (removed - function doesn't exist)
+// router.get("/orders/status-options", verifyToken, getStatusOptions);
+
+// GET /api/admin/delivery-options/:country - Test delivery options for a country
+router.get("/delivery-options/:country", (req, res) => {
+  const { calculateShippingCost, getDeliveryOptionsByCountry, checkFreeDeliveryEligibility } = require("../utils/deliveryUtils");
+  const { country } = req.params;
+  const { cartTotal = 0, cartWeight = 1 } = req.query;
+  
+  try {
+    const deliveryOptions = getDeliveryOptionsByCountry(country, parseFloat(cartTotal), parseFloat(cartWeight));
+    const freeDeliveryCheck = checkFreeDeliveryEligibility(country, parseFloat(cartTotal));
+    
+    res.json({
+      success: true,
+      country,
+      cartTotal: parseFloat(cartTotal),
+      cartWeight: parseFloat(cartWeight),
+      deliveryOptions,
+      freeDeliveryEligibility: freeDeliveryCheck
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// GET /api/admin/orders/shiprocket-stats - Get Shiprocket statistics
+
+// GET /api/admin/orders/shipping-status-options - Get available shipping status options
+router.get("/orders/shipping-status-options", verifyToken, (req, res) => {
+  res.json({
+    success: true,
+    shippingStatusOptions: ['PENDING', 'PROCESSING', 'SHIPPED', 'RETRYING', 'FAILED', 'AWB_FAILED', 'In Transit', 'Delivered', 'Cancelled']
+  });
+});
+
 // GET /api/admin/orders/:orderId - Get single order by ID
 router.get("/orders/:orderId", verifyToken, adminGetOrderById);
 
@@ -67,8 +113,25 @@ router.put("/orders/:orderId/vendor", verifyToken, adminAllotVendor);
 // PUT /api/admin/orders/:orderId/courier - Update courier status
 router.put("/orders/:orderId/courier", verifyToken, adminUpdateCourierStatus);
 
+// PUT /api/admin/orders/:orderId/cancel - Cancel order with refund
+router.put("/orders/:orderId/cancel", verifyToken, adminCancelOrder);
+
 // POST /api/admin/orders/bulk-update - Bulk update orders
 router.post("/orders/bulk-update", verifyToken, adminBulkUpdateOrders);
+
+// ===== SHIPROCKET INTEGRATION ROUTES =====
+
+// POST /api/admin/orders/:orderId/shipment - Create shipment
+router.post("/orders/:orderId/shipment", verifyToken, createShipment);
+
+// GET /api/admin/orders/:orderId/track - Track shipment
+router.get("/orders/:orderId/track", verifyToken, trackShipmentByOrderId);
+
+// POST /api/admin/orders/:orderId/awb - Generate AWB
+router.post("/orders/:orderId/awb", verifyToken, generateAWB);
+
+// GET /api/admin/orders/:orderId/label - Get shipping label
+router.get("/orders/:orderId/label", verifyToken, getShippingLabel);
 
 // ===== VENDOR MANAGEMENT ROUTES =====
 

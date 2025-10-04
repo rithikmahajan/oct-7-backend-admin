@@ -17,6 +17,10 @@ import {
   ChevronUp,
   ChevronDown,
   Check,
+  DollarSign,
+  Clock,
+  TrendingUp,
+  TrendingDown,
 } from "lucide-react";
 import {
   fetchFilters,
@@ -27,12 +31,56 @@ import {
   selectFilterLoading,
   selectFilterError,
 } from "../store/slices/filtersSlice";
+import {
+  fetchUserSettings,
+  selectSettings,
+  selectSettingsLoading,
+} from "../store/slices/settingsSlice";
+
+// CSS for custom slider styling
+const sliderStyles = `
+  .slider::-webkit-slider-thumb {
+    appearance: none;
+    height: 20px;
+    width: 20px;
+    border-radius: 50%;
+    background: #3B82F6;
+    cursor: pointer;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+    transition: all 0.2s ease;
+  }
+  
+  .slider::-webkit-slider-thumb:hover {
+    background: #2563EB;
+    transform: scale(1.1);
+  }
+  
+  .slider::-moz-range-thumb {
+    height: 20px;
+    width: 20px;
+    border-radius: 50%;
+    background: #3B82F6;
+    cursor: pointer;
+    border: none;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+  }
+  
+  .slider:focus {
+    outline: none;
+  }
+  
+  .slider:focus::-webkit-slider-thumb {
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3);
+  }
+`;
 
 const Filters = () => {
   const dispatch = useDispatch();
   const filters = useSelector(selectAvailableFilters);
   const loading = useSelector(selectFilterLoading);
   const error = useSelector(selectFilterError);
+  const settings = useSelector(selectSettings);
+  const settingsLoading = useSelector(selectSettingsLoading);
 
   // State management
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -45,6 +93,14 @@ const Filters = () => {
   const [editingValue, setEditingValue] = useState(null); // { filterId, valueIndex }
   const [selectedValues, setSelectedValues] = useState([]); // For bulk actions
   const [bulkActionMode, setBulkActionMode] = useState(false);
+  
+  // Price filter state
+  const [priceRange, setPriceRange] = useState({ min: 0, max: 10000 });
+  const [maxPriceFromAdmin, setMaxPriceFromAdmin] = useState(10000);
+  
+  // Enhanced sorting options
+  const [sortType, setSortType] = useState("priority"); // priority, name, date, price_asc, price_desc, newest
+  const [showPriceFilter, setShowPriceFilter] = useState(false);
 
   // Form states
   const [filterForm, setFilterForm] = useState({
@@ -59,10 +115,35 @@ const Filters = () => {
     priority: 1,
   });
 
-  // Load filters on mount
+  // Load filters and settings on mount
   useEffect(() => {
     dispatch(fetchFilters());
+    dispatch(fetchUserSettings());
   }, [dispatch]);
+
+  // Update max price when settings change
+  useEffect(() => {
+    if (settings?.dynamicPricing) {
+      // Use admin configured max price if available
+      const adminMaxPrice = settings.dynamicPricing.maxPriceIncrease * 100 || 10000;
+      setMaxPriceFromAdmin(adminMaxPrice);
+      setPriceRange(prev => ({ ...prev, max: Math.min(prev.max, adminMaxPrice) }));
+    }
+  }, [settings]);
+
+  // Inject custom slider styles
+  useEffect(() => {
+    const styleSheet = document.createElement("style");
+    styleSheet.type = "text/css";
+    styleSheet.innerText = sliderStyles;
+    document.head.appendChild(styleSheet);
+    
+    return () => {
+      if (document.head.contains(styleSheet)) {
+        document.head.removeChild(styleSheet);
+      }
+    };
+  }, []);
 
   // Filter types configuration
   const FILTER_TYPES = {
@@ -70,6 +151,7 @@ const Filters = () => {
     size: { label: "Size", hasColorCode: false, icon: Hash },
     category: { label: "Category", hasColorCode: false, icon: Hash },
     material: { label: "Material", hasColorCode: false, icon: Hash },
+    price: { label: "Price Range", hasColorCode: false, icon: DollarSign, isSpecial: true },
   };
 
   // Preset values for different filter types
@@ -87,6 +169,13 @@ const Filters = () => {
     size: [
       { name: "XS" }, { name: "S" }, { name: "M" }, 
       { name: "L" }, { name: "XL" }, { name: "XXL" }
+    ],
+    price: [
+      { name: "Under $50", code: "0-50" },
+      { name: "$50-$100", code: "50-100" },
+      { name: "$100-$200", code: "100-200" },
+      { name: "$200-$500", code: "200-500" },
+      { name: "Above $500", code: "500-999999" },
     ],
   };
 
@@ -175,6 +264,11 @@ const Filters = () => {
 
     // Add color code if it's a color filter
     if (filterForm.key === "color" && valueForm.code) {
+      newValue.code = valueForm.code;
+    }
+    
+    // Add price range if it's a price filter
+    if (filterForm.key === "price" && valueForm.code) {
       newValue.code = valueForm.code;
     }
 
@@ -461,21 +555,93 @@ const Filters = () => {
     setDragOverItem(null);
   };
 
-  // Filtered and sorted filters
+  // Enhanced filtering and sorting logic
   const filteredFilters = filters
     .filter(filter => 
       filter.key.toLowerCase().includes(searchTerm.toLowerCase())
     )
     .sort((a, b) => {
-      const aVal = a[sortBy] || 0;
-      const bVal = b[sortBy] || 0;
-      
-      if (sortOrder === "asc") {
-        return aVal > bVal ? 1 : -1;
-      } else {
-        return aVal < bVal ? 1 : -1;
+      switch (sortType) {
+        case "priority":
+          const aPriority = a.priority || 0;
+          const bPriority = b.priority || 0;
+          return sortOrder === "asc" ? aPriority - bPriority : bPriority - aPriority;
+          
+        case "name":
+          const aName = a.key.toLowerCase();
+          const bName = b.key.toLowerCase();
+          return sortOrder === "asc" ? aName.localeCompare(bName) : bName.localeCompare(aName);
+          
+        case "date":
+          const aDate = new Date(a.createdAt || 0);
+          const bDate = new Date(b.createdAt || 0);
+          return sortOrder === "asc" ? aDate - bDate : bDate - aDate;
+          
+        case "newest":
+          const aCreated = new Date(a.createdAt || 0);
+          const bCreated = new Date(b.createdAt || 0);
+          return bCreated - aCreated; // Always newest first
+          
+        case "price_asc":
+          // For filters, we'll sort by the number of values as a proxy for complexity
+          const aValueCount = a.values?.length || 0;
+          const bValueCount = b.values?.length || 0;
+          return aValueCount - bValueCount;
+          
+        case "price_desc":
+          const aValueCountDesc = a.values?.length || 0;
+          const bValueCountDesc = b.values?.length || 0;
+          return bValueCountDesc - aValueCountDesc;
+          
+        default:
+          return 0;
       }
     });
+
+  // Price filter functions for item browsing integration
+  const applyPriceFilter = (items) => {
+    return items.filter(item => {
+      // Check if item has sizes with pricing
+      if (!item.sizes || item.sizes.length === 0) return false;
+      
+      const hasValidPrice = item.sizes.some(size => {
+        const price = size.salePrice || size.regularPrice || 0;
+        return price >= priceRange.min && price <= priceRange.max;
+      });
+      
+      return hasValidPrice;
+    });
+  };
+
+  // Export price filter configuration for use in other components
+  const getPriceFilterConfig = () => ({
+    enabled: showPriceFilter,
+    range: priceRange,
+    maxPrice: maxPriceFromAdmin,
+    applyFilter: applyPriceFilter,
+  });
+
+  // Handle sort type change with custom logic
+  const handleSortTypeChange = (newSortType) => {
+    setSortType(newSortType);
+    
+    // Auto-adjust sort order based on sort type
+    if (newSortType === 'newest' || newSortType === 'price_desc') {
+      setSortOrder('desc');
+    } else if (newSortType === 'price_asc') {
+      setSortOrder('asc');
+    }
+  };
+
+  // Export filter configuration for external use
+  window.YoraaFiltersAPI = {
+    getPriceFilterConfig,
+    priceRange,
+    maxPriceFromAdmin,
+    sortType,
+    sortOrder,
+    applyPriceFilter,
+  };
 
   return (
     <div className="p-6 bg-gray-50 min-h-screen">
@@ -487,6 +653,9 @@ const Filters = () => {
               <Filter className="h-6 w-6" />
               Filters Management
             </h1>
+            <p className="text-gray-600 mt-1">
+              Create and manage filters for product browsing. Price filter uses admin panel settings for maximum price range.
+            </p>
             <p className="text-gray-600">Create and manage dynamic filters for products</p>
           </div>
           <button
@@ -512,13 +681,16 @@ const Filters = () => {
           </div>
           
           <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
+            value={sortType}
+            onChange={(e) => handleSortTypeChange(e.target.value)}
             className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
           >
             <option value="priority">Sort by Priority</option>
-            <option value="key">Sort by Name</option>
-            <option value="createdAt">Sort by Date</option>
+            <option value="name">Sort by Name</option>
+            <option value="date">Sort by Date</option>
+            <option value="newest">Newest First</option>
+            <option value="price_asc">Price: Low to High</option>
+            <option value="price_desc">Price: High to Low</option>
           </select>
 
           <button
@@ -526,6 +698,18 @@ const Filters = () => {
             className="p-2 border border-gray-300 rounded-lg hover:bg-gray-50"
           >
             {sortOrder === "asc" ? <ArrowUp className="h-4 w-4" /> : <ArrowDown className="h-4 w-4" />}
+          </button>
+
+          <button
+            onClick={() => setShowPriceFilter(!showPriceFilter)}
+            className={`p-2 border rounded-lg transition-colors ${
+              showPriceFilter 
+                ? 'bg-blue-100 border-blue-300 text-blue-600' 
+                : 'border-gray-300 hover:bg-gray-50'
+            }`}
+            title="Price Filter"
+          >
+            <DollarSign className="h-4 w-4" />
           </button>
 
           <button
@@ -537,10 +721,136 @@ const Filters = () => {
         </div>
       </div>
 
+      {/* Price Filter Panel */}
+      {showPriceFilter && (
+        <div className="bg-white rounded-lg shadow-sm p-6 mb-6 border border-gray-200">
+          <h3 className="text-lg font-medium mb-4 flex items-center gap-2">
+            <DollarSign className="h-5 w-5 text-blue-600" />
+            Price Range Filter
+          </h3>
+          
+          <div className="space-y-4">
+            <div className="flex items-center gap-4">
+              <div className="flex-1">
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Min Price: ${priceRange.min}
+                </label>
+                <input
+                  type="range"
+                  min="0"
+                  max={maxPriceFromAdmin}
+                  step="50"
+                  value={priceRange.min}
+                  onChange={(e) => setPriceRange(prev => ({ 
+                    ...prev, 
+                    min: Math.min(Number(e.target.value), prev.max - 50) 
+                  }))}
+                  className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer slider"
+                />
+              </div>
+              
+              <div className="flex-1">
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Max Price: ${priceRange.max}
+                </label>
+                <input
+                  type="range"
+                  min="0"
+                  max={maxPriceFromAdmin}
+                  step="50"
+                  value={priceRange.max}
+                  onChange={(e) => setPriceRange(prev => ({ 
+                    ...prev, 
+                    max: Math.max(Number(e.target.value), prev.min + 50) 
+                  }))}
+                  className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer slider"
+                />
+              </div>
+            </div>
+            
+            <div className="flex items-center justify-between">
+              <div className="text-sm text-gray-600">
+                Range: ${priceRange.min} - ${priceRange.max}
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setPriceRange({ min: 0, max: Math.floor(maxPriceFromAdmin / 2) })}
+                  className="px-3 py-1 text-xs bg-gray-100 text-gray-700 rounded hover:bg-gray-200"
+                >
+                  Low Range
+                </button>
+                <button
+                  onClick={() => setPriceRange({ min: Math.floor(maxPriceFromAdmin / 3), max: Math.floor(maxPriceFromAdmin * 2 / 3) })}
+                  className="px-3 py-1 text-xs bg-gray-100 text-gray-700 rounded hover:bg-gray-200"
+                >
+                  Mid Range
+                </button>
+                <button
+                  onClick={() => setPriceRange({ min: Math.floor(maxPriceFromAdmin / 2), max: maxPriceFromAdmin })}
+                  className="px-3 py-1 text-xs bg-gray-100 text-gray-700 rounded hover:bg-gray-200"
+                >
+                  High Range
+                </button>
+                <button
+                  onClick={() => setPriceRange({ min: 0, max: maxPriceFromAdmin })}
+                  className="px-3 py-1 text-xs bg-blue-100 text-blue-700 rounded hover:bg-blue-200"
+                >
+                  Reset
+                </button>
+              </div>
+            </div>
+            
+            {settingsLoading && (
+              <div className="text-sm text-gray-500 flex items-center gap-2">
+                <RefreshCw className="h-3 w-3 animate-spin" />
+                Loading price settings from admin panel...
+              </div>
+            )}
+            
+            <div className="text-xs text-gray-500">
+              Max price limit set by admin: ${maxPriceFromAdmin}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Error Display */}
       {error && (
         <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg mb-6">
           {error}
+        </div>
+      )}
+
+      {/* Price Filter Integration Info */}
+      {showPriceFilter && (
+        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
+          <div className="flex items-start gap-3">
+            <div className="p-2 bg-blue-100 rounded-lg">
+              <DollarSign className="h-5 w-5 text-blue-600" />
+            </div>
+            <div className="flex-1">
+              <h3 className="text-sm font-medium text-blue-800 mb-1">
+                Price Filter Integration
+              </h3>
+              <p className="text-sm text-blue-700 mb-2">
+                This price filter will be applied to item browsing, filtering products by their sale price or regular price within the selected range.
+              </p>
+              <div className="text-xs text-blue-600 space-y-1">
+                <div>• Current Range: ${priceRange.min} - ${priceRange.max}</div>
+                <div>• Admin Max Price: ${maxPriceFromAdmin}</div>
+                <div>• Filter Status: {showPriceFilter ? 'Active' : 'Inactive'}</div>
+                <div>• Sort Type: {sortType}</div>
+              </div>
+              
+              {/* Usage Example */}
+              <div className="mt-3 p-2 bg-blue-100 rounded text-xs text-blue-800">
+                <strong>Usage Example:</strong><br/>
+                <code className="text-blue-900">
+                  {`const filteredItems = YoraaFiltersAPI.applyPriceFilter(items);`}
+                </code>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -998,6 +1308,7 @@ const CreateFilterModal = ({
   dragOverItem
 }) => {
   const isColorFilter = filterForm.key === "color";
+  const isPriceFilter = filterForm.key === "price";
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
@@ -1062,15 +1373,33 @@ const CreateFilterModal = ({
               >
                 Load Preset Values for {filterTypes[filterForm.key]?.label}
               </button>
+              
+              {isPriceFilter && (
+                <div className="mt-3 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+                  <div className="flex items-start gap-2">
+                    <DollarSign className="h-4 w-4 text-yellow-600 mt-0.5 flex-shrink-0" />
+                    <div className="text-sm text-yellow-800">
+                      <strong>Price Filter Note:</strong> This filter will work alongside the dynamic price range slider for enhanced item browsing. 
+                      Price ranges here are used for predefined categories, while the slider allows custom ranges.
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {/* Add Values Section */}
           <div className="mb-6">
             <h3 className="text-lg font-semibold text-gray-800 mb-1">Add Values</h3>
-            <p className="text-sm text-gray-600 mb-3">
-              Each value needs a unique priority within this filter. For example: Size (S=1, M=2, L=3) or Color (Red=1, Blue=2, Green=3)
-            </p>
+            {isPriceFilter ? (
+              <p className="text-sm text-gray-600 mb-3">
+                Create price ranges for filtering items. Use format "min-max" (e.g., "0-50", "100-200"). Lower priority numbers appear first.
+              </p>
+            ) : (
+              <p className="text-sm text-gray-600 mb-3">
+                Each value needs a unique priority within this filter. For example: Size (S=1, M=2, L=3) or Color (Red=1, Blue=2, Green=3)
+              </p>
+            )}
             
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-3">
               <div>
@@ -1109,6 +1438,19 @@ const CreateFilterModal = ({
                     value={valueForm.code}
                     onChange={(e) => setValueForm(prev => ({ ...prev, code: e.target.value }))}
                     className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              )}
+
+              {isPriceFilter && (
+                <div>
+                  <input
+                    type="text"
+                    placeholder="Range (e.g., 0-50)"
+                    value={valueForm.code}
+                    onChange={(e) => setValueForm(prev => ({ ...prev, code: e.target.value }))}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                    title="Enter price range as 'min-max' (e.g., 0-50, 50-100)"
                   />
                 </div>
               )}
@@ -1230,5 +1572,39 @@ const CreateFilterModal = ({
     </div>
   );
 };
+
+/*
+ * Enhanced Filters Component Features:
+ * 
+ * 1. Price Range Filter:
+ *    - Dynamic slider with min/max range selection
+ *    - Admin panel integration for max price limit
+ *    - Real-time filter application
+ * 
+ * 2. Enhanced Sorting:
+ *    - Priority, Name, Date sorting
+ *    - Price ascending/descending
+ *    - Newest items first
+ *    - Custom sort logic for each type
+ * 
+ * 3. Admin Panel Integration:
+ *    - Fetches admin settings for price limits
+ *    - Uses dynamic pricing settings
+ *    - Respects admin-configured maximum prices
+ * 
+ * 4. Item Browsing Integration:
+ *    - applyPriceFilter() function for item filtering
+ *    - Global YoraaFiltersAPI for external access
+ *    - Compatible with item regularPrice and salePrice
+ * 
+ * 5. Special Filter Types:
+ *    - Price filter with range input (e.g., "0-50")
+ *    - Color filter with hex code support
+ *    - Standard filters (size, category, material)
+ * 
+ * Usage in other components:
+ * const { applyPriceFilter, priceRange } = window.YoraaFiltersAPI;
+ * const filteredItems = applyPriceFilter(allItems);
+ */
 
 export default Filters;

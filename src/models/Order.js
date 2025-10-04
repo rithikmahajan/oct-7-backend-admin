@@ -75,12 +75,15 @@ const orderSchema = new mongoose.Schema({
   address: {
     firstName: String,
     lastName: String,
+    email: String, // Added email field for delivery notifications
     address: String,
     city: String,
     state: String,
     country: String,
     pinCode: String,
     phoneNumber: String,
+    apartment: String, // Optional apartment/unit number
+    landmark: String, // Optional landmark for delivery reference
   },
   shiprocket_orderId: {
     type: String,
@@ -117,6 +120,16 @@ const orderSchema = new mongoose.Schema({
   },
   transporter_name: {
     type: String,
+  },
+  courier_partner: {
+    type: String,
+  },
+  expected_delivery_date: {
+    type: Date,
+  },
+  auto_assigned: {
+    type: Boolean,
+    default: false,
   },
   shipped_by: {
     shipper_company_name: String,

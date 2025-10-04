@@ -33,8 +33,23 @@ const addressSchema = new Schema(
     // Contact phone number for delivery or verification
     phoneNumber: { type: String, required: true },
 
+    // Email address for delivery notifications and order confirmations
+    email: { 
+      type: String, 
+      required: true,
+      validate: {
+        validator: function(v) {
+          return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+        },
+        message: 'Please enter a valid email address'
+      }
+    },
+
     // Optional apartment/unit/suite number
     apartment: { type: String, required: false },
+
+    // Optional landmark for delivery reference
+    landmark: { type: String, required: false },
 
     // Type of address: expanded to include more types
     type: { type: String, enum: ["current", "new", "home", "work", "other"], required: true },

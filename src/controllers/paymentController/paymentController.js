@@ -19,7 +19,104 @@ const {
 
 // Razorpay configuration with environment variables
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || "rzp_live_VRU7ggfYLI7DWV";
-const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || "giunOIOED3FhjWxW2dZ2peNe";
+const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || "OIOED3FhjWxW2dZ2peNe";
+
+// 🧪 Test Order Flow - Verify automatic order creation system
+exports.testOrderFlow = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({ 
+        success: false, 
+        message: "Invalid order ID" 
+      });
+    }
+
+    const order = await Order.findById(orderId).populate('items').populate('user');
+    
+    if (!order) {
+      return res.status(404).json({ 
+        success: false, 
+        message: "Order not found" 
+      });
+    }
+
+    // Verify user owns this order (security check)
+    if (order.user._id.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ 
+        success: false, 
+        message: "Access denied - not your order" 
+      });
+    }
+
+    const flowStatus = {
+      orderId: orderId,
+      orderCreated: !!order,
+      paymentStatus: order.payment_status,
+      razorpayOrderId: order.razorpay_order_id,
+      razorpayPaymentId: order.razorpay_payment_id,
+      shippingStatus: order.shipping_status,
+      shiprocketOrderId: order.shiprocket_orderId,
+      shipmentId: order.shiprocket_shipment_id,
+      awbCode: order.awb_code,
+      courierPartner: order.courier_name,
+      autoAssigned: order.auto_assigned,
+      trackingUrl: order.tracking_url,
+      expectedDelivery: order.expected_delivery_date,
+      orderTotal: order.total_price,
+      itemsCount: order.items.length,
+      customerDetails: {
+        name: `${order.address.firstName} ${order.address.lastName}`,
+        email: order.address.email,
+        phone: order.address.phoneNumber,
+        address: `${order.address.address}, ${order.address.city}, ${order.address.state} - ${order.address.pinCode}`
+      },
+      timestamps: {
+        orderCreated: order.created_at,
+        paymentVerified: order.payment_verified_at,
+        shippingStarted: order.shipping_started_at,
+        shippingCompleted: order.shipping_completed_at,
+        shippingFailed: order.shipping_failed_at
+      },
+      errors: {
+        shippingError: order.shipping_error || null
+      }
+    };
+
+    // Determine overall flow status
+    let overallStatus = 'INCOMPLETE';
+    if (order.payment_status === 'Paid' && order.shipping_status === 'SHIPPED' && order.awb_code) {
+      overallStatus = 'FULLY_AUTOMATED_SUCCESS';
+    } else if (order.payment_status === 'Paid' && order.shipping_status === 'PROCESSING') {
+      overallStatus = 'PAYMENT_SUCCESS_SHIPPING_IN_PROGRESS';
+    } else if (order.payment_status === 'Paid' && order.shipping_status === 'FAILED') {
+      overallStatus = 'PAYMENT_SUCCESS_SHIPPING_FAILED';
+    } else if (order.payment_status === 'Pending') {
+      overallStatus = 'AWAITING_PAYMENT';
+    }
+
+    res.json({
+      success: true,
+      message: "Order flow status retrieved successfully",
+      overallStatus,
+      flowStatus,
+      recommendations: overallStatus === 'PAYMENT_SUCCESS_SHIPPING_FAILED' 
+        ? ['Check shipping error details', 'Retry shipping from admin panel', 'Verify Shiprocket API credentials']
+        : overallStatus === 'FULLY_AUTOMATED_SUCCESS'
+        ? ['Order fully automated successfully!', 'Customer can track shipment', 'No action required']
+        : ['Monitor order progress', 'Check logs for any errors']
+    });
+
+  } catch (error) {
+    console.error("Test order flow error:", error);
+    res.status(500).json({ 
+      success: false, 
+      message: "Error testing order flow",
+      error: error.message 
+    });
+  }
+};
 
 const razorpay = new Razorpay({
   key_id: RAZORPAY_KEY_ID,
@@ -36,11 +133,52 @@ exports.createOrder = async (req, res) => {
     const { amount, cart, staticAddress, deliveryOption } = req.body;
     const userId = req.user._id;
 
+    console.log("🛒 CREATE ORDER REQUEST:");
     console.log("amount:", amount);
-    console.log("cart:", cart);
-    console.log("address:", staticAddress);
+    console.log("cart:", JSON.stringify(cart, null, 2));
+    console.log("staticAddress:", JSON.stringify(staticAddress, null, 2));
     console.log("deliveryOption:", deliveryOption);
     console.log("userId:", userId);
+
+    // Validate required fields
+    if (!amount || !cart || !staticAddress) {
+      console.error("❌ Missing required fields:", {
+        has_amount: !!amount,
+        has_cart: !!cart,
+        has_staticAddress: !!staticAddress
+      });
+      return res.status(400).json({ 
+        error: "Missing required fields: amount, cart, and staticAddress are required" 
+      });
+    }
+
+    // Enhanced address validation with frontend compatibility
+    const requiredAddressFields = ['firstName', 'lastName', 'email', 'phoneNumber', 'address', 'city', 'state', 'pinCode'];
+    const missingAddressFields = requiredAddressFields.filter(field => !staticAddress[field]);
+    
+    if (missingAddressFields.length > 0) {
+      console.error("❌ Missing address fields:", missingAddressFields);
+      return res.status(400).json({ 
+        error: `Missing required address fields: ${missingAddressFields.join(', ')}` 
+      });
+    }
+
+    // Normalize address format for consistent processing
+    const normalizedAddress = {
+      firstName: staticAddress.firstName,
+      lastName: staticAddress.lastName,
+      email: staticAddress.email,
+      phoneNumber: staticAddress.phoneNumber,
+      address: staticAddress.address,
+      city: staticAddress.city,
+      state: staticAddress.state,
+      pinCode: staticAddress.pinCode,
+      country: staticAddress.country || 'India',
+      apartment: staticAddress.apartment || staticAddress.unit || '',
+      landmark: staticAddress.landmark || ''
+    };
+
+    console.log("📍 Normalized delivery address:", normalizedAddress);
 
     // Determine user location and currency
     const userCountry = staticAddress?.country || 'India';
@@ -54,8 +192,8 @@ exports.createOrder = async (req, res) => {
       return res.status(400).json({ error: "Cart is empty or invalid" });
     }
 
-    // Extract item IDs and SKUs from cart
-    const itemIds = cart.map(cartItem => cartItem.itemId);
+    // Extract item IDs and SKUs from cart (handle both 'id' and 'itemId' for compatibility)
+    const itemIds = cart.map(cartItem => cartItem.itemId || cartItem.id);
     const skus = cart.map(cartItem => cartItem.sku);
 
     // Validate itemIds
@@ -74,9 +212,10 @@ exports.createOrder = async (req, res) => {
     const validatedCart = [];
     
     for (const cartItem of cart) {
-      const detail = itemDetails.find(d => d._id.toString() === cartItem.itemId);
+      const itemId = cartItem.itemId || cartItem.id; // Handle both field names
+      const detail = itemDetails.find(d => d._id.toString() === itemId);
       if (!detail) {
-        return res.status(400).json({ error: `Item not found for item ${cartItem.itemId}` });
+        return res.status(400).json({ error: `Item not found for item ${itemId}` });
       }
       
       // Use utility function to find size variant with fallback logic
@@ -100,6 +239,7 @@ exports.createOrder = async (req, res) => {
       
       validatedCart.push({
         ...cartItem,
+        itemId: itemId, // Ensure we have itemId field
         sku: sizeVariant.sku,
         size: sizeVariant.size,
         price: sizeVariant.regularPrice || sizeVariant.salePrice || 0,
@@ -107,15 +247,52 @@ exports.createOrder = async (req, res) => {
       });
     }
 
+    // Calculate and validate the total amount based on cart items
+    let calculatedAmount = 0;
+    for (const cartItem of validatedCart) {
+      const itemTotal = cartItem.price * cartItem.quantity;
+      calculatedAmount += itemTotal;
+      console.log(`💰 Item: ${cartItem.itemName} - Price: ₹${cartItem.price} x Qty: ${cartItem.quantity} = ₹${itemTotal}`);
+    }
+    
+    console.log('💵 Amount Validation:');
+    console.log('Frontend sent amount:', amount);
+    console.log('Backend calculated amount:', calculatedAmount);
+    
+    // Use calculated amount for accuracy, but warn if there's a mismatch
+    let finalAmount = calculatedAmount;
+    if (Math.abs(calculatedAmount - amount) > 1) { // Allow 1 rupee difference for rounding
+      console.warn('⚠️ Amount mismatch detected!');
+      console.warn('Using backend calculated amount for security:', calculatedAmount);
+    } else {
+      console.log('✅ Amount validation passed');
+      finalAmount = amount; // Use frontend amount if it matches
+    }
+
+    // Debug Razorpay configuration
+    console.log('🔐 Razorpay Configuration Debug:');
+    console.log('Key ID (first 10 chars):', RAZORPAY_KEY_ID ? RAZORPAY_KEY_ID.substring(0, 10) + '...' : 'NOT SET');
+    console.log('Key Secret (length):', RAZORPAY_KEY_SECRET ? RAZORPAY_KEY_SECRET.length + ' chars' : 'NOT SET');
+    
     const options = {
-      amount: amount * 100, // Convert to paise
+      amount: finalAmount * 100, // Convert to paise
       currency: "INR",
       receipt: `receipt_${Date.now()}`,
       payment_capture: 1,
+      notes: {
+        customer_email: staticAddress.email,
+        customer_phone: staticAddress.phoneNumber,
+        customer_name: `${staticAddress.firstName} ${staticAddress.lastName}`,
+        frontend_amount: amount,
+        calculated_amount: calculatedAmount
+      }
     };
+
+    console.log('💳 Creating Razorpay order with options:', options);
 
     // Create Razorpay Order
     const order = await razorpay.orders.create(options);
+    console.log('✅ Razorpay order created successfully:', order.id);
 
     // Prepare item_quantities with validated SKUs
     const itemQuantities = validatedCart.map(cartItem => ({
@@ -126,24 +303,90 @@ exports.createOrder = async (req, res) => {
       price: cartItem.price
     }));
 
-    // Save Order in Database
+    // Save Order in Database with normalized address
     const newOrder = new Order({
       user: userId,
       items: itemIds,
-      total_price: amount,
+      total_price: finalAmount, // Use validated final amount
       payment_status: "Pending",
       razorpay_order_id: order.id,
-      address: staticAddress,
+      address: normalizedAddress, // Use normalized address format
       item_quantities: itemQuantities,
+      shipping_status: "PENDING", // Initialize shipping status
+      auto_assigned: false, // Will be set to true when auto-processed
     });
 
     await newOrder.save();
 
-    res.json(order);
-    console.log("orders", order);
+    console.log('💾 Order saved to database:', {
+      orderId: newOrder._id,
+      razorpayOrderId: order.id,
+      totalPrice: finalAmount,
+      itemCount: validatedCart.length,
+      customerEmail: staticAddress.email
+    });
+
+    // Return enhanced response with amount in rupees (not paise)
+    const response = {
+      id: order.id,
+      amount: finalAmount, // Send amount in rupees, not paise
+      amount_paise: order.amount, // Include paise amount for reference
+      currency: order.currency,
+      status: order.status,
+      receipt: order.receipt,
+      created_at: order.created_at,
+      customer_details: {
+        email: staticAddress.email,
+        contact: staticAddress.phoneNumber,
+        name: `${staticAddress.firstName} ${staticAddress.lastName}`
+      },
+      order_details: {
+        items_count: validatedCart.length,
+        calculated_amount: calculatedAmount,
+        final_amount: finalAmount,
+        frontend_amount: amount
+      },
+      // Include database order ID for tracking
+      database_order_id: newOrder._id
+    };
+
+    res.json(response);
+    console.log("✅ Razorpay order response sent:", {
+      id: order.id,
+      amount_rupees: finalAmount,
+      amount_paise: order.amount,
+      currency: order.currency,
+      status: order.status,
+      database_order_id: newOrder._id
+    });
   } catch (error) {
-    console.error("Error creating Razorpay order:", error);
-    res.status(500).json({ error: "Error creating Razorpay order" });
+    console.error("❌ Error creating Razorpay order:", {
+      message: error.message,
+      stack: error.stack,
+      razorpayError: error.error || null,
+      statusCode: error.statusCode || null,
+      timestamp: new Date().toISOString()
+    });
+    
+    // Provide more specific error messages based on error type
+    let errorMessage = "Error creating Razorpay order";
+    let statusCode = 500;
+    
+    if (error.statusCode === 401) {
+      errorMessage = "Razorpay authentication failed. Please check API credentials.";
+    } else if (error.statusCode === 400) {
+      errorMessage = "Invalid order data provided to Razorpay.";
+      statusCode = 400;
+    } else if (error.message && error.message.includes('validation')) {
+      errorMessage = "Order validation failed: " + error.message;
+      statusCode = 400;
+    }
+    
+    res.status(statusCode).json({ 
+      error: errorMessage,
+      details: process.env.NODE_ENV === 'development' ? error.message : undefined,
+      timestamp: new Date().toISOString()
+    });
   }
 };
 
@@ -346,11 +589,24 @@ exports.verifyPayment = async (req, res) => {
       }
     });
 
-    // 🔄 Process shipping ASYNCHRONOUSLY (don't await - runs in background)
+    // � AUTOMATIC SHIPROCKET ORDER CREATION
+    // Process shipping ASYNCHRONOUSLY after successful payment verification
+    console.log(`🚀 Initiating automatic Shiprocket order creation for order ${order._id}...`);
+    console.log(`📍 Delivery Address: ${order.address.firstName} ${order.address.lastName}, ${order.address.city}, ${order.address.state} - ${order.address.pinCode}`);
+    console.log(`📦 Items Count: ${order.items.length}, Total: ₹${order.total_price}`);
+    
     processShippingAsync(order._id.toString()).catch(error => {
-      console.error(`❌ Background shipping processing failed for order ${order._id}:`, error);
+      console.error(`❌ Automatic Shiprocket order creation failed for order ${order._id}:`, {
+        error: error.message,
+        orderId: order._id,
+        customerEmail: order.address?.email,
+        customerPhone: order.address?.phoneNumber,
+        totalAmount: order.total_price,
+        itemsCount: order.items.length,
+        timestamp: new Date().toISOString()
+      });
       
-      // Update order with shipping failure status
+      // Update order with shipping failure status for admin visibility
       Order.findByIdAndUpdate(order._id, {
         shipping_status: "FAILED",
         shipping_error: error.message,
@@ -360,7 +616,7 @@ exports.verifyPayment = async (req, res) => {
       });
     });
 
-    console.log(`✅ Payment verified for order ${order._id} - Shipping processing started in background`);
+    console.log(`✅ Payment verified for order ${order._id} - Automatic Shiprocket processing initiated`);
 
   } catch (error) {
     console.error("Payment verification error:", error);
@@ -389,19 +645,23 @@ exports.verifyPayment = async (req, res) => {
 // 🚚 Async Shipping Processing Function (runs in background)
 async function processShippingAsync(orderId) {
   try {
-    console.log(`🚚 Starting background shipping processing for order ${orderId}...`);
+    console.log(`🚚 Starting automatic Shiprocket order creation for order ${orderId}...`);
     
-    // Get order details
+    // Get order details with populated items and user data
     const order = await Order.findById(orderId).populate("items").populate("user");
     if (!order) {
       throw new Error(`Order ${orderId} not found for shipping processing`);
     }
+
+    console.log(`📋 Order Details: Customer: ${order.address.firstName} ${order.address.lastName}, Items: ${order.items.length}, Total: ₹${order.total_price}`);
 
     // Update shipping status to processing
     await Order.findByIdAndUpdate(orderId, {
       shipping_status: "PROCESSING",
       shipping_started_at: new Date()
     });
+
+    console.log(`🔄 Order ${orderId} status updated to PROCESSING`);
 
     // Get Shiprocket API Token
     const token = await getShiprocketToken();
@@ -432,13 +692,13 @@ async function processShippingAsync(orderId) {
         pickup_location: "warehouse",
         billing_customer_name: order.address.firstName || "Guest",
         billing_last_name: order.address.lastName || "N/A",
-        billing_address: order.address.address,
+        billing_address: `${order.address.address}${order.address.apartment ? ', ' + order.address.apartment : ''}${order.address.landmark ? ', Near ' + order.address.landmark : ''}`,
         billing_city: order.address.city,
         billing_pincode: order.address.pinCode,
         billing_state: order.address.state,
         billing_country: order.address.country || "India",
-        billing_email: order.user?.email || "customer@example.com",
-        billing_phone: order.user?.phNo || "9999999999",
+        billing_email: order.address.email || order.user?.email || "customer@example.com",
+        billing_phone: order.address.phoneNumber || order.user?.phNo || "9999999999",
         shipping_is_billing: true,
         payment_method: "Prepaid",
         sub_total: order.total_price,
@@ -481,6 +741,7 @@ async function processShippingAsync(orderId) {
           tracking_url: `https://shiprocket.co/tracking/${awbData.awb_code}`,
           courier_company_id: awbData.courier_company_id,
           courier_name: awbData.courier_name,
+          courier_partner: awbData.courier_name, // Add courier partner for frontend display
           freight_charges: awbData.freight_charges,
           applied_weight: awbData.applied_weight,
           routing_code: awbData.routing_code,
@@ -489,13 +750,22 @@ async function processShippingAsync(orderId) {
           transporter_name: awbData.transporter_name,
           shipped_by: awbData.shipped_by || {},
           shipping_status: "SHIPPED",
-          shipping_completed_at: new Date()
+          shipping_completed_at: new Date(),
+          auto_assigned: true, // Mark as automatically assigned
+          expected_delivery_date: awbData.estimated_delivery_date ? new Date(awbData.estimated_delivery_date) : null
         });
 
-        console.log(`✅ Shipping completed for order ${orderId}: AWB ${awbData.awb_code}, Courier: ${awbData.courier_name}`);
+        console.log(`🎉 AUTOMATIC SHIPROCKET ORDER CREATION SUCCESSFUL!`);
+        console.log(`📦 Order ${orderId} Details:`);
+        console.log(`   • AWB Code: ${awbData.awb_code}`);
+        console.log(`   • Courier: ${awbData.courier_name}`);
+        console.log(`   • Customer: ${order.address.firstName} ${order.address.lastName}`);
+        console.log(`   • Delivery: ${order.address.city}, ${order.address.state} - ${order.address.pinCode}`);
+        console.log(`   • Tracking: https://shiprocket.co/tracking/${awbData.awb_code}`);
+        console.log(`   • Expected Delivery: ${awbData.estimated_delivery_date || 'Not provided'}`);
         
         // TODO: Send shipping confirmation email/SMS to user
-        // await sendShippingNotification(order.user.email, awbData.awb_code, awbData.courier_name);
+        // await sendShippingNotification(order.address.email, awbData.awb_code, awbData.courier_name);
         
       } else {
         console.error(`❌ AWB generation failed for order ${orderId}:`, awbResponse);

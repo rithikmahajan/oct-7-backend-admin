@@ -212,7 +212,110 @@ export const useOrderManagement = () => {
     // Bulk operations
     bulkUpdateOrders: useCallback((orderIds, action, data = {}) => {
       return dispatch(bulkUpdateOrders({ orderIds, action, data }));
-    }, [dispatch])
+    }, [dispatch]),
+
+    // Shiprocket API operations
+    createShipment: useCallback(async (orderId) => {
+      try {
+        const response = await fetch(`/api/admin/orders/${orderId}/shipment`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${localStorage.getItem('adminToken')}`
+          }
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message);
+        return data;
+      } catch (error) {
+        throw error;
+      }
+    }, []),
+
+    trackShipment: useCallback(async (orderId) => {
+      try {
+        const response = await fetch(`/api/admin/orders/${orderId}/track`, {
+          method: 'GET',
+          headers: {
+            'Authorization': `Bearer ${localStorage.getItem('adminToken')}`
+          }
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message);
+        return data;
+      } catch (error) {
+        throw error;
+      }
+    }, []),
+
+    generateAWB: useCallback(async (orderId) => {
+      try {
+        const response = await fetch(`/api/admin/orders/${orderId}/awb`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${localStorage.getItem('adminToken')}`
+          }
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message);
+        return data;
+      } catch (error) {
+        throw error;
+      }
+    }, []),
+
+    getShippingLabel: useCallback(async (orderId) => {
+      try {
+        const response = await fetch(`/api/admin/orders/${orderId}/label`, {
+          method: 'GET',
+          headers: {
+            'Authorization': `Bearer ${localStorage.getItem('adminToken')}`
+          }
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message);
+        return data;
+      } catch (error) {
+        throw error;
+      }
+    }, []),
+
+    // Get available status options from backend
+    getStatusOptions: useCallback(async () => {
+      try {
+        const response = await fetch('/api/admin/orders/status-options', {
+          method: 'GET',
+          headers: {
+            'Authorization': `Bearer ${localStorage.getItem('adminToken')}`
+          }
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message);
+        return data.statusOptions || ['pending', 'accepted', 'rejected', 'processing', 'shipped', 'delivered', 'cancelled'];
+      } catch (error) {
+        // Return default options if API fails
+        return ['pending', 'accepted', 'rejected', 'processing', 'shipped', 'delivered', 'cancelled'];
+      }
+    }, []),
+
+    // Get available shipping status options from backend
+    getShippingStatusOptions: useCallback(async () => {
+      try {
+        const response = await fetch('/api/admin/orders/shipping-status-options', {
+          method: 'GET',
+          headers: {
+            'Authorization': `Bearer ${localStorage.getItem('adminToken')}`
+          }
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message);
+        return data.shippingStatusOptions || ['PENDING', 'PROCESSING', 'SHIPPED', 'RETRYING', 'FAILED', 'AWB_FAILED', 'In Transit', 'Delivered', 'Cancelled'];
+      } catch (error) {
+        // Return default options if API fails
+        return ['PENDING', 'PROCESSING', 'SHIPPED', 'RETRYING', 'FAILED', 'AWB_FAILED', 'In Transit', 'Delivered', 'Cancelled'];
+      }
+    }, [])
   };
 
   // Helper functions
@@ -345,18 +448,18 @@ export const useOrderManagement = () => {
   useEffect(() => {
     if (realTimeUpdates) {
       const interval = setInterval(() => {
-        api.fetchAllOrders({
+        dispatch(fetchAllOrders({
           page: pagination.currentPage,
           limit: pagination.itemsPerPage,
           ...filters,
           sortBy: sorting.field,
           sortOrder: sorting.order
-        });
+        }));
       }, 30000); // Refresh every 30 seconds
 
       return () => clearInterval(interval);
     }
-  }, [realTimeUpdates, pagination, filters, sorting, api.fetchAllOrders]);
+  }, [realTimeUpdates, pagination.currentPage, pagination.itemsPerPage, filters, sorting.field, sorting.order, dispatch]);
 
   return {
     // State

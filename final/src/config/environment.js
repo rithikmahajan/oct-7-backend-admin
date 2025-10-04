@@ -1,8 +1,8 @@
 // Environment Configuration with Multiple API Options
 const environments = {
   development: {
-    apiUrl: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api',
-    baseUrl: import.meta.env.VITE_API_BASE_URL?.replace('/api', '') || 'http://localhost:8000',
+    apiUrl: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001/api',
+    baseUrl: import.meta.env.VITE_API_BASE_URL?.replace('/api', '') || 'http://localhost:8001',
     debug: true,
     appName: import.meta.env.VITE_APP_NAME || 'Yoraa Admin Panel (Dev)',
     firebase: {
@@ -46,7 +46,7 @@ const environments = {
 
 // Predefined API endpoints for easy switching
 export const API_ENDPOINTS = {
-  LOCAL: 'http://localhost:8000/api',
+  LOCAL: 'http://localhost:8001/api',
   PRODUCTION: 'https://yoraa.in.net/api',
   OLD_SERVER: 'http://185.193.19.244:8000/api',
   STAGING: 'https://staging-api.yoraa.com/api'

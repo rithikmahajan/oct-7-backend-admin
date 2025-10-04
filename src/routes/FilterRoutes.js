@@ -47,7 +47,15 @@ router
 
   // DELETE /api/filters/:id
   // Deletes a specific filter by its ID
-  .delete("/:id", filterController.deleteFilter);
+  .delete("/:id", filterController.deleteFilter)
+
+  // GET /api/filters/public/active
+  // Gets all active filters for frontend use (no authentication required)
+  .get("/public/active", filterController.getPublicActiveFilters)
+
+  // GET /api/filters/public/price-settings
+  // Gets price settings and range for frontend (no authentication required)
+  .get("/public/price-settings", filterController.getPublicPriceSettings);
 
 // Export the router for use in the main Express app
 module.exports = router;

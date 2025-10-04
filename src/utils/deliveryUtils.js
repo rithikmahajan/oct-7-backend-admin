@@ -4,13 +4,13 @@ const DELIVERY_OPTIONS = {
     FREE_DELIVERY: {
       id: 'free_delivery_india',
       name: 'Free Delivery',
-      description: 'Free delivery within India (5-7 business days)',
+      description: 'Free delivery within India (5-7 business days) - All pincodes',
       cost: 0,
       currency: 'INR',
       estimatedDays: '5-7',
       countries: ['India', 'IN'],
-      minOrderAmount: 500, // Free delivery above ₹500
-      maxWeight: 5, // kg
+      minOrderAmount: 0, // Free delivery for all orders in India
+      maxWeight: 10, // kg - increased weight limit
       trackingAvailable: true
     },
     EXPRESS_DELIVERY: {
@@ -72,21 +72,22 @@ const getDeliveryOptionsByCountry = (country, cartTotal = 0, cartWeight = 0) => 
     const options = Object.values(DELIVERY_OPTIONS.INDIA);
     
     return options.map(option => {
-      // Check if free delivery applies
-      if (option.id === 'free_delivery_india' && cartTotal >= option.minOrderAmount) {
+      // Free delivery is always available for all orders in India
+      if (option.id === 'free_delivery_india') {
         return {
           ...option,
           cost: 0,
-          description: `${option.description} - Eligible for free delivery!`,
-          isEligible: cartWeight <= option.maxWeight
+          description: `${option.description} - Always FREE in India!`,
+          isEligible: cartWeight <= option.maxWeight,
+          isDefault: true // Mark as default option
         };
       }
       
-      // Regular delivery options
+      // Special delivery options (Express) - these have charges
       return {
         ...option,
         isEligible: cartWeight <= option.maxWeight,
-        cost: cartTotal >= option.minOrderAmount && option.id === 'free_delivery_india' ? 0 : option.cost
+        isDefault: false
       };
     }).filter(option => option.isEligible);
   } else {
@@ -109,16 +110,31 @@ const calculateShippingCost = (deliveryOptionId, country, cartTotal = 0, cartWei
     throw new Error('Invalid delivery option selected');
   }
   
-  // Apply free delivery logic for India
-  if (selectedOption.id === 'free_delivery_india' && cartTotal >= selectedOption.minOrderAmount) {
-    return {
-      cost: 0,
-      currency: selectedOption.currency,
-      option: selectedOption,
-      freeDeliveryApplied: true
-    };
+  const isIndia = isIndianLocation(country);
+  
+  // For India: Free delivery is default unless special delivery option is selected
+  if (isIndia) {
+    if (selectedOption.id === 'free_delivery_india') {
+      return {
+        cost: 0,
+        currency: selectedOption.currency,
+        option: selectedOption,
+        freeDeliveryApplied: true,
+        message: 'Free delivery for all orders in India!'
+      };
+    } else {
+      // Special delivery options (Express) have charges
+      return {
+        cost: selectedOption.cost,
+        currency: selectedOption.currency,
+        option: selectedOption,
+        freeDeliveryApplied: false,
+        message: `Special delivery option selected: ${selectedOption.name}`
+      };
+    }
   }
   
+  // International orders
   return {
     cost: selectedOption.cost,
     currency: selectedOption.currency,
@@ -143,12 +159,13 @@ const checkFreeDeliveryEligibility = (country, cartTotal = 0) => {
   const isIndia = isIndianLocation(country);
   
   if (isIndia) {
-    const freeDeliveryOption = DELIVERY_OPTIONS.INDIA.FREE_DELIVERY;
+    // Free delivery is always available for all orders in India
     return {
-      eligible: cartTotal >= freeDeliveryOption.minOrderAmount,
-      minOrderAmount: freeDeliveryOption.minOrderAmount,
-      amountNeeded: Math.max(0, freeDeliveryOption.minOrderAmount - cartTotal),
-      currency: freeDeliveryOption.currency
+      eligible: true,
+      minOrderAmount: 0,
+      amountNeeded: 0,
+      currency: 'INR',
+      message: 'Free delivery available for all orders in India!'
     };
   }
   
@@ -156,7 +173,8 @@ const checkFreeDeliveryEligibility = (country, cartTotal = 0) => {
     eligible: false,
     minOrderAmount: 0,
     amountNeeded: 0,
-    currency: 'USD'
+    currency: 'USD',
+    message: 'Free delivery not available for international orders'
   };
 };
 
@@ -200,16 +218,18 @@ const getDeliveryTabs = (country) => {
       {
         id: 'free_delivery',
         name: 'Free Delivery',
-        description: 'Free delivery within India',
+        description: 'FREE for all orders in India - All pincodes',
         icon: '🚚',
-        popular: true
+        popular: true,
+        badge: 'FREE'
       },
       {
         id: 'express_delivery', 
         name: 'Express Delivery',
-        description: 'Faster delivery option',
+        description: 'Faster delivery option (₹150)',
         icon: '⚡',
-        popular: false
+        popular: false,
+        badge: '₹150'
       }
     ];
   } else {

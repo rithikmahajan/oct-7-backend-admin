@@ -174,9 +174,17 @@ const ManageReviews = () => {
   // Fetch initial data
   useEffect(() => {
     dispatch(fetchProductsForReviews());
-    dispatch(fetchCategories());
-    dispatch(fetchSubCategories());
-  }, [dispatch]);
+    
+    // Only fetch categories if not already loaded
+    if (!categories || categories.length === 0) {
+      dispatch(fetchCategories());
+    }
+    
+    // Only fetch subcategories if not already loaded
+    if (!subcategories || subcategories.length === 0) {
+      dispatch(fetchSubCategories());
+    }
+  }, [dispatch, categories, subcategories]);
 
   // Fetch subcategories when category changes
   useEffect(() => {

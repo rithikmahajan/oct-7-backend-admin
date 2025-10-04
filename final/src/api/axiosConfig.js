@@ -45,6 +45,21 @@ API.interceptors.response.use(
   (error) => {
     console.error(`❌ API Response Error: ${error.response?.status} ${error.config?.method?.toUpperCase()} ${error.config?.url}`);
     console.error('Error details:', error.response?.data);
+    
+    // Handle authentication errors
+    if (error.response?.status === 401) {
+      console.warn('🔒 Authentication failed - token may be expired');
+      // Clear invalid token
+      localStorage.removeItem('authToken');
+      localStorage.removeItem('userData');
+      
+      // Redirect to login if not already there
+      if (window.location.pathname !== '/login') {
+        console.log('🔄 Redirecting to login due to auth error');
+        window.location.href = '/login';
+      }
+    }
+    
     return Promise.reject(error);
   }
 );

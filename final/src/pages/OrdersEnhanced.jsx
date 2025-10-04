@@ -87,13 +87,20 @@ const StatisticsDashboard = React.memo(({ statistics, loading, shiprocketStats }
       icon: Package,
       color: "bg-orange-500",
       textColor: "text-orange-600"
+    },
+    {
+      title: "Auto-Assigned",
+      value: shiprocketStats?.autoAssigned || 0,
+      icon: Zap,
+      color: "bg-emerald-500",
+      textColor: "text-emerald-600"
     }
   ];
 
   if (loading.statistics) {
     return (
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-6 mb-8">
-        {[1, 2, 3, 4, 5, 6].map((i) => (
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-6 mb-8">
+        {[1, 2, 3, 4, 5, 6, 7].map((i) => (
           <div key={i} className="bg-white p-6 rounded-lg shadow animate-pulse">
             <div className="h-4 bg-gray-200 rounded w-3/4 mb-4"></div>
             <div className="h-8 bg-gray-200 rounded w-1/2"></div>
@@ -104,7 +111,7 @@ const StatisticsDashboard = React.memo(({ statistics, loading, shiprocketStats }
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-6 mb-8">
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-6 mb-8">
       {statsData.map((stat, index) => (
         <div key={index} className="bg-white p-6 rounded-lg shadow hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
@@ -138,7 +145,9 @@ const OrderRow = React.memo(({
   onTrackShipment,
   onGenerateAWB,
   onPrintLabel,
+  onCancelOrder,
   vendors,
+  statusOptions,
   getStatusColor,
   getCourierStatusColor,
   formatDate
@@ -147,14 +156,20 @@ const OrderRow = React.memo(({
   const [showVendorMenu, setShowVendorMenu] = useState(false);
   const [showShiprocketMenu, setShowShiprocketMenu] = useState(false);
 
-  const statusOptions = [
-    'pending', 'accepted', 'rejected', 'processing', 'shipped', 'delivered', 'cancelled'
-  ];
-
   const getShiprocketStatus = (order) => {
-    if (order.awb_code) return { status: 'AWB Generated', color: 'text-green-600' };
-    if (order.shiprocket_shipment_id) return { status: 'Shipment Created', color: 'text-blue-600' };
-    if (order.order_status === 'accepted') return { status: 'Ready to Ship', color: 'text-yellow-600' };
+    const statusConfig = {
+      'AWB Generated': { condition: () => order.awb_code, color: 'text-green-600' },
+      'Shipment Created': { condition: () => order.shiprocket_shipment_id && !order.awb_code, color: 'text-blue-600' },
+      'Ready to Ship': { condition: () => order.order_status === 'accepted' && !order.shiprocket_shipment_id, color: 'text-yellow-600' },
+      'Auto-Assigned': { condition: () => order.auto_assigned, color: 'text-emerald-600' },
+      'Not Shipped': { condition: () => true, color: 'text-gray-600' }
+    };
+
+    for (const [status, config] of Object.entries(statusConfig)) {
+      if (config.condition()) {
+        return { status, color: config.color };
+      }
+    }
     return { status: 'Not Shipped', color: 'text-gray-600' };
   };
 
@@ -225,8 +240,13 @@ const OrderRow = React.memo(({
           {order.shipping_status || 'Pending'}
         </span>
         {order.courier_name && (
-          <div className="text-xs text-gray-500">
+          <div className="text-xs text-gray-500 mt-1">
             via {order.courier_name}
+          </div>
+        )}
+        {order.expected_delivery_date && (
+          <div className="text-xs text-green-600 mt-1">
+            ETA: {new Date(order.expected_delivery_date).toLocaleDateString()}
           </div>
         )}
       </td>
@@ -235,16 +255,47 @@ const OrderRow = React.memo(({
         <div className={`text-sm font-medium ${shiprocketStatus.color}`}>
           {shiprocketStatus.status}
         </div>
+        
+        {/* AWB Code */}
+        {order.awb_code && (
+          <div className="text-xs text-gray-600 mt-1">
+            AWB: {order.awb_code}
+          </div>
+        )}
+        
+        {/* Courier Partner */}
+        {order.courier_partner && (
+          <div className="text-xs text-blue-600 mt-1">
+            {order.courier_partner}
+          </div>
+        )}
+        
+        {/* Shipment ID */}
+        {order.shiprocket_shipment_id && (
+          <div className="text-xs text-gray-500 mt-1">
+            ID: {order.shiprocket_shipment_id}
+          </div>
+        )}
+        
+        {/* Tracking Link */}
         {order.tracking_url && (
           <a 
             href={order.tracking_url} 
             target="_blank" 
             rel="noopener noreferrer"
-            className="text-xs text-blue-600 hover:underline flex items-center"
+            className="text-xs text-blue-600 hover:underline flex items-center mt-1"
           >
             <ExternalLink className="h-3 w-3 mr-1" />
-            Track
+            Track Package
           </a>
+        )}
+        
+        {/* Auto-assigned indicator */}
+        {order.auto_assigned && (
+          <div className="inline-flex items-center px-2 py-1 rounded-full text-xs bg-green-100 text-green-800 mt-1">
+            <Zap className="h-3 w-3 mr-1" />
+            Auto-assigned
+          </div>
         )}
       </td>
 
@@ -421,6 +472,17 @@ const OrderRow = React.memo(({
               </button>
             </>
           )}
+
+          {/* Cancel Order - Available for accepted orders with payments */}
+          {(order.order_status === 'accepted' || order.order_status === 'shipped') && order.payment_status === 'completed' && (
+            <button
+              onClick={() => onCancelOrder(order._id)}
+              className="text-orange-600 hover:text-orange-800"
+              title="Cancel Order (Refund & Restore Stock)"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </td>
     </tr>
@@ -459,47 +521,65 @@ const Orders = () => {
     helpers
   } = useOrderManagement();
 
-  // Local state for Shiprocket integration
-  const [shiprocketStats, setShiprocketStats] = useState({
-    shippedOrders: 0,
-    awbGenerated: 0,
-    pendingShipments: 0
-  });
+  // Local state for UI management
+  const [statusOptions, setStatusOptions] = useState([
+    'pending', 'accepted', 'rejected', 'processing', 'shipped', 'delivered', 'cancelled'
+  ]);
+  const [shippingStatusOptions, setShippingStatusOptions] = useState([
+    'PENDING', 'PROCESSING', 'SHIPPED', 'RETRYING', 'FAILED', 'AWB_FAILED', 'In Transit', 'Delivered', 'Cancelled'
+  ]);
   const [showReturnWindow, setShowReturnWindow] = useState(false);
   const [showExchangeWindow, setShowExchangeWindow] = useState(false);
   const [showBulkActions, setShowBulkActions] = useState(false);
+
+  // Fetch status options
+  const fetchStatusOptions = useCallback(async () => {
+    try {
+      const [statusResponse, shippingStatusResponse] = await Promise.all([
+        fetch('/api/admin/orders/status-options', {
+          headers: { 'Authorization': `Bearer ${localStorage.getItem('adminToken')}` }
+        }),
+        fetch('/api/admin/orders/shipping-status-options', {
+          headers: { 'Authorization': `Bearer ${localStorage.getItem('adminToken')}` }
+        })
+      ]);
+
+      const statusData = await statusResponse.json();
+      const shippingStatusData = await shippingStatusResponse.json();
+
+      if (statusData.success) setStatusOptions(statusData.statusOptions);
+      if (shippingStatusData.success) setShippingStatusOptions(shippingStatusData.shippingStatusOptions);
+    } catch (error) {
+      console.error('Error fetching status options:', error);
+    }
+  }, []);
 
   // Initialize data on component mount
   useEffect(() => {
     api.fetchAllOrders();
     api.fetchOrderStatistics();
     api.fetchAvailableVendors();
-    fetchShiprocketStats();
+    fetchStatusOptions();
   }, []);
 
-  // Fetch Shiprocket statistics
-  const fetchShiprocketStats = useCallback(async () => {
-    try {
-      const shippedCount = orders.filter(order => order.awb_code).length;
-      const awbGenerated = orders.filter(order => order.awb_code).length;
-      const pendingShipments = orders.filter(order => 
-        order.order_status === 'accepted' && !order.shiprocket_shipment_id
-      ).length;
-      
-      setShiprocketStats({
-        shippedOrders: shippedCount,
-        awbGenerated,
-        pendingShipments
-      });
-    } catch (error) {
-      console.error('Error fetching Shiprocket stats:', error);
-    }
+  // Calculate Shiprocket statistics from orders
+  const shiprocketStats = useMemo(() => {
+    const shippedCount = orders.filter(order => order.awb_code).length;
+    const awbGenerated = orders.filter(order => order.awb_code).length;
+    const pendingShipments = orders.filter(order => 
+      order.order_status === 'accepted' && !order.shiprocket_shipment_id
+    ).length;
+    const autoAssignedCount = orders.filter(order => 
+      order.auto_assigned || (order.shiprocket_shipment_id && order.payment_status === 'completed')
+    ).length;
+    
+    return {
+      shippedOrders: shippedCount,
+      awbGenerated,
+      pendingShipments,
+      autoAssigned: autoAssignedCount
+    };
   }, [orders]);
-
-  // Update Shiprocket stats when orders change
-  useEffect(() => {
-    fetchShiprocketStats();
-  }, [orders, fetchShiprocketStats]);
 
   // Handle filter changes
   const handleFiltersChange = useCallback((newFilters) => {
@@ -568,6 +648,38 @@ const Orders = () => {
       api.fetchAllOrders();
     } catch (error) {
       console.error('Error updating status:', error);
+    }
+  }, [api]);
+
+  const handleCancelOrder = useCallback(async (orderId) => {
+    if (!confirm('Are you sure you want to cancel this order? This will:\n- Cancel the shipment in Shiprocket\n- Process full refund through Razorpay\n- Restore inventory\n\nThis action cannot be undone.')) {
+      return;
+    }
+
+    try {
+      const response = await fetch(`/api/admin/orders/${orderId}/cancel`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('adminToken')}`
+        }
+      });
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.message || 'Failed to cancel order');
+      }
+
+      const result = await response.json();
+      
+      // Refresh orders list
+      api.fetchAllOrders();
+      
+      // Show success message
+      alert(`Order cancelled successfully!\n${result.message}`);
+    } catch (error) {
+      console.error('Error cancelling order:', error);
+      alert(`Failed to cancel order: ${error.message}`);
     }
   }, [api]);
 
@@ -672,6 +784,22 @@ const Orders = () => {
             shiprocketStats={shiprocketStats}
             loading={loading} 
           />
+
+          {/* Automatic Courier Assignment Info */}
+          <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border-l-4 border-blue-500 p-4 rounded-lg mt-6">
+            <div className="flex items-start">
+              <Zap className="h-5 w-5 text-blue-500 mt-0.5 mr-3" />
+              <div>
+                <h3 className="text-sm font-medium text-blue-800 mb-1">
+                  Automatic Courier Assignment
+                </h3>
+                <p className="text-sm text-blue-700">
+                  Orders are automatically assigned to optimal couriers through Shiprocket when payment is confirmed. 
+                  You can cancel orders to process refunds and restore inventory using the cancel button.
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Filters and Actions */}
@@ -699,13 +827,11 @@ const Orders = () => {
                 className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-blue-500 focus:border-blue-500"
               >
                 <option value="">All Status</option>
-                <option value="pending">Pending</option>
-                <option value="accepted">Accepted</option>
-                <option value="rejected">Rejected</option>
-                <option value="processing">Processing</option>
-                <option value="shipped">Shipped</option>
-                <option value="delivered">Delivered</option>
-                <option value="cancelled">Cancelled</option>
+                {statusOptions.map(status => (
+                  <option key={status} value={status}>
+                    {status.charAt(0).toUpperCase() + status.slice(1)}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -717,11 +843,11 @@ const Orders = () => {
                 className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-blue-500 focus:border-blue-500"
               >
                 <option value="">All Shipping Status</option>
-                <option value="pending">Pending</option>
-                <option value="awb_generated">AWB Generated</option>
-                <option value="shipped">Shipped</option>
-                <option value="in_transit">In Transit</option>
-                <option value="delivered">Delivered</option>
+                {shippingStatusOptions.map(status => (
+                  <option key={status} value={status}>
+                    {status.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -850,7 +976,9 @@ const Orders = () => {
                       onTrackShipment={handleTrackShipment}
                       onGenerateAWB={handleGenerateAWB}
                       onPrintLabel={handlePrintLabel}
+                      onCancelOrder={handleCancelOrder}
                       vendors={vendors}
+                      statusOptions={statusOptions}
                       getStatusColor={helpers.getStatusColor}
                       getCourierStatusColor={helpers.getCourierStatusColor}
                       formatDate={helpers.formatDate}

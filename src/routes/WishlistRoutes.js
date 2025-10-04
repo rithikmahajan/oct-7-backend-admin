@@ -47,5 +47,19 @@ wishlistRouter.delete("/clear", optionalVerifyToken, wishlistController.clearWis
  */
 wishlistRouter.post("/transfer", verifyToken, wishlistController.transferGuestWishlist);
 
+/**
+ * @route   POST /move-to-cart
+ * @desc    Move an item from wishlist to cart (supports both authenticated and guest users)
+ * @access  Optional Auth (User can be authenticated or provide sessionId)
+ */
+wishlistRouter.post("/move-to-cart", optionalVerifyToken, wishlistController.moveToCart);
+
+/**
+ * @route   POST /move-all-to-cart
+ * @desc    Move all items from wishlist to cart (supports both authenticated and guest users)
+ * @access  Optional Auth (User can be authenticated or provide sessionId)
+ */
+wishlistRouter.post("/move-all-to-cart", optionalVerifyToken, wishlistController.moveAllToCart);
+
 // Export the router to be used in the main application
 module.exports = wishlistRouter;

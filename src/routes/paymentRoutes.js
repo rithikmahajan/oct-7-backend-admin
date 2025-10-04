@@ -30,5 +30,9 @@ router.get("/shipping-status/:orderId", verifyToken, paymentController.getShippi
 // Protected by verifyToken to ensure only authenticated users can retry their orders
 router.post("/retry-shipping/:orderId", verifyToken, paymentController.retryShipping);
 
+// 🧪 Route to test automatic order creation flow (for development/testing)
+// Protected by verifyToken - can be used to verify the entire flow is working
+router.get("/test-order-flow/:orderId", verifyToken, paymentController.testOrderFlow);
+
 // Export the router to be used in the main app file (e.g., app.js)
 module.exports = router;

@@ -44,6 +44,11 @@ exports.optionalVerifyToken = async (req, res, next) => {
 
 // Strict middleware for checkout - requires valid authentication
 exports.requireAuthForCheckout = async (req, res, next) => {
+    console.log("🔐 CHECKOUT AUTH MIDDLEWARE - Request received");
+    console.log("Request URL:", req.url);
+    console.log("Request method:", req.method);
+    console.log("Request body keys:", Object.keys(req.body || {}));
+    
     try {
         // Extract the token from Authorization header
         const authHeader = req.headers.authorization;
@@ -104,8 +109,12 @@ exports.requireAuthForCheckout = async (req, res, next) => {
     }
 };
 
-// Enhanced checkout validation - validates user authentication, email, and delivery address phone
+// Enhanced validation for checkout requirements with better error messages
 exports.validateCheckoutRequirements = async (req, res, next) => {
+    console.log("✅ CHECKOUT VALIDATION MIDDLEWARE - Request received");
+    console.log("User ID:", req.user?._id);
+    console.log("Request body:", JSON.stringify(req.body, null, 2));
+    
     try {
         const User = require("../models/User");
         const Address = require("../models/Address");
@@ -128,28 +137,44 @@ exports.validateCheckoutRequirements = async (req, res, next) => {
                              user.email.includes("@") &&
                              user.email.trim() !== "";
 
-        // Get delivery address phone from request body or selected address
+        // Get delivery address phone and email from request body or selected address
         let deliveryPhone = null;
+        let deliveryEmail = null;
         let hasValidDeliveryPhone = false;
+        let hasValidDeliveryEmail = false;
 
         // Check if address ID is provided in request
         if (req.body.addressId) {
             const address = await Address.findById(req.body.addressId);
             if (address && address.userId.toString() === userId.toString()) {
                 deliveryPhone = address.phoneNumber || address.phNo;
+                deliveryEmail = address.email;
             }
         } 
-        // Check if address is provided directly in request body
+        // Check if address is provided directly in request body (staticAddress)
+        else if (req.body.staticAddress) {
+            deliveryPhone = req.body.staticAddress.phoneNumber || req.body.staticAddress.phone;
+            deliveryEmail = req.body.staticAddress.email;
+        }
+        // Check if staticAddress object is provided (frontend structure)
+        else if (req.body.staticAddress && req.body.staticAddress.phoneNumber) {
+            deliveryPhone = req.body.staticAddress.phoneNumber;
+            deliveryEmail = req.body.staticAddress.email;
+        }
+        // Check if address object is provided in request body
         else if (req.body.address && req.body.address.phoneNumber) {
             deliveryPhone = req.body.address.phoneNumber;
+            deliveryEmail = req.body.address.email;
         }
         // Check if delivery details are in request body
         else if (req.body.phoneNumber) {
             deliveryPhone = req.body.phoneNumber;
+            deliveryEmail = req.body.email;
         }
-        // Fallback to user's phone if no delivery phone provided
+        // Fallback to user's phone and email if no delivery info provided
         else {
             deliveryPhone = user.phNo;
+            deliveryEmail = user.email;
         }
 
         // Validate delivery phone number
@@ -163,10 +188,20 @@ exports.validateCheckoutRequirements = async (req, res, next) => {
                                    /^[0-9]+$/.test(cleanPhone); // Only digits allowed
         }
 
-        // For checkout, both email and valid delivery phone are required
+        // Validate delivery email address
+        if (deliveryEmail) {
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            hasValidDeliveryEmail = deliveryEmail && 
+                                   deliveryEmail !== "demo@example.com" && 
+                                   emailRegex.test(deliveryEmail.trim());
+        }
+
+        // For checkout, valid delivery address info is required (no longer require profile email)
         const missingFields = [];
-        if (!hasValidEmail) missingFields.push("valid email address");
+        // Profile email is no longer required since email is provided in delivery address
+        // if (!hasValidEmail) missingFields.push("valid email address in your profile");
         if (!hasValidDeliveryPhone) missingFields.push("valid phone number in delivery address");
+        if (!hasValidDeliveryEmail) missingFields.push("valid email address in delivery address");
 
         if (missingFields.length > 0) {
             return res.status(400).json({
@@ -177,13 +212,15 @@ exports.validateCheckoutRequirements = async (req, res, next) => {
                 userInfo: {
                     hasValidEmail,
                     hasValidDeliveryPhone,
+                    hasValidDeliveryEmail,
                     currentEmail: user.email,
                     currentPhone: user.phNo,
-                    deliveryPhone: deliveryPhone
+                    deliveryPhone: deliveryPhone,
+                    deliveryEmail: deliveryEmail
                 },
                 checkoutValidation: {
-                    emailRequired: "A valid email address is required for order confirmation and tracking.",
-                    phoneRequired: "A valid phone number is required in delivery address for delivery coordination and updates."
+                    phoneRequired: "A valid phone number is required in delivery address for delivery coordination and updates.",
+                    deliveryEmailRequired: "A valid email address is required in delivery address for order updates and notifications."
                 }
             });
         }
@@ -191,10 +228,11 @@ exports.validateCheckoutRequirements = async (req, res, next) => {
         // Attach validated user and delivery info to request
         req.userInfo = {
             userId: user._id,
-            email: user.email,
+            email: deliveryEmail || user.email, // Use delivery email if available, fallback to profile email
             phone: user.phNo,
             name: user.name,
             deliveryPhone: deliveryPhone,
+            deliveryEmail: deliveryEmail,
             isEmailVerified: user.isEmailVerified,
             isPhoneVerified: user.isPhoneVerified
         };

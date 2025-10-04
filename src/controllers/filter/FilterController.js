@@ -244,3 +244,151 @@ exports.getBrands = async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 };
+
+// ✅ Get active filters for public use (frontend) - NO AUTHENTICATION REQUIRED
+exports.getPublicActiveFilters = async (req, res) => {
+  try {
+    console.log("🔍 Fetching public active filters for frontend...");
+    
+    // Fetch all filters, sort by priority
+    const filters = await Filter.find().sort({ priority: 1 });
+    
+    // Sort values by priority within each filter
+    filters.forEach((filter) => {
+      filter.values.sort((a, b) => a.priority - b.priority);
+    });
+
+    // Get price range from Items collection (requires Item model)
+    const Item = require("../../models/Item");
+    const Settings = require("../../models/Settings");
+    
+    let priceRange = { minPrice: 450, maxPrice: 50000 };
+    let sortOptions = [
+      { key: "price_asc", label: "ASCENDING PRICE" },
+      { key: "price_desc", label: "DESCENDING PRICE" },
+      { key: "newest", label: "NEW" },
+      { key: "popularity", label: "POPULAR" }
+    ];
+
+    try {
+      // Calculate actual price range from items
+      const priceStats = await Item.aggregate([
+        { $unwind: "$sizes" },
+        { $match: { "sizes.regularPrice": { $gt: 0 } } },
+        {
+          $group: {
+            _id: null,
+            minPrice: { $min: "$sizes.regularPrice" },
+            maxPrice: { $max: "$sizes.regularPrice" }
+          }
+        }
+      ]);
+
+      if (priceStats && priceStats.length > 0) {
+        priceRange.minPrice = Math.max(priceStats[0].minPrice, 450);
+        priceRange.maxPrice = priceStats[0].maxPrice;
+      }
+
+      // Get admin settings for price configuration
+      const adminSettings = await Settings.findOne({ userId: { $exists: true } })
+        .sort({ createdAt: -1 });
+
+      if (adminSettings?.dynamicPricing?.maxPriceIncrease) {
+        // Use admin configured max price if available
+        const adminMaxPrice = adminSettings.dynamicPricing.maxPriceIncrease * 100;
+        priceRange.maxPrice = Math.min(priceRange.maxPrice, adminMaxPrice);
+      }
+    } catch (priceError) {
+      console.log("⚠️ Could not calculate price range, using defaults:", priceError.message);
+    }
+
+    const response = {
+      success: true,
+      data: {
+        filters: filters,
+        priceSettings: {
+          minPrice: priceRange.minPrice,
+          maxPrice: priceRange.maxPrice,
+          currency: "INR",
+          currencySymbol: "₹"
+        },
+        sortOptions: sortOptions
+      }
+    };
+
+    console.log("✅ Public filters fetched successfully:");
+    console.log(`   - ${filters.length} filter categories found`);
+    console.log(`   - Price range: ₹${priceRange.minPrice} - ₹${priceRange.maxPrice}`);
+    
+    res.json(response);
+  } catch (err) {
+    console.error("❌ Error fetching public filters:", err);
+    res.status(500).json({ 
+      success: false,
+      message: "Failed to fetch filters",
+      error: err.message 
+    });
+  }
+};
+
+// ✅ Get public price settings - NO AUTHENTICATION REQUIRED
+exports.getPublicPriceSettings = async (req, res) => {
+  try {
+    console.log("💰 Fetching public price settings...");
+    
+    const Item = require("../../models/Item");
+    const Settings = require("../../models/Settings");
+    
+    let priceRange = { minPrice: 450, maxPrice: 50000 };
+
+    try {
+      // Calculate actual price range from items
+      const priceStats = await Item.aggregate([
+        { $unwind: "$sizes" },
+        { $match: { "sizes.regularPrice": { $gt: 0 } } },
+        {
+          $group: {
+            _id: null,
+            minPrice: { $min: "$sizes.regularPrice" },
+            maxPrice: { $max: "$sizes.regularPrice" }
+          }
+        }
+      ]);
+
+      if (priceStats && priceStats.length > 0) {
+        priceRange.minPrice = Math.max(priceStats[0].minPrice, 450);
+        priceRange.maxPrice = priceStats[0].maxPrice;
+      }
+
+      // Get admin settings for price configuration
+      const adminSettings = await Settings.findOne({ userId: { $exists: true } })
+        .sort({ createdAt: -1 });
+
+      if (adminSettings?.dynamicPricing?.maxPriceIncrease) {
+        const adminMaxPrice = adminSettings.dynamicPricing.maxPriceIncrease * 100;
+        priceRange.maxPrice = Math.min(priceRange.maxPrice, adminMaxPrice);
+      }
+    } catch (priceError) {
+      console.log("⚠️ Could not calculate price range, using defaults:", priceError.message);
+    }
+
+    console.log(`✅ Price settings: ₹${priceRange.minPrice} - ₹${priceRange.maxPrice}`);
+    
+    res.json({
+      success: true,
+      data: {
+        minPrice: priceRange.minPrice,
+        maxPrice: priceRange.maxPrice,
+        currency: "INR",
+        currencySymbol: "₹"
+      }
+    });
+  } catch (err) {
+    console.error("❌ Error fetching price settings:", err);
+    res.status(500).json({ 
+      success: false,
+      message: "Failed to fetch price settings",
+      error: err.message 
+    });
+  }
+};

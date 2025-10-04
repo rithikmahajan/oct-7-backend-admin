@@ -1894,9 +1894,17 @@ exports.adminGetOrderById = async (req, res) => {
     
     console.log('🔍 adminGetOrderById called for orderId:', orderId);
 
+    // Validate ObjectId format
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid order ID format"
+      });
+    }
+
     const order = await Order.findById(orderId)
       .populate('user', 'displayName email phoneNumber firstName lastName')
-      .populate('cart.itemId', 'productName image price salePrice')
+      .populate('items', 'productName image price salePrice sizes')
       .lean();
 
     if (!order) {
@@ -1906,11 +1914,26 @@ exports.adminGetOrderById = async (req, res) => {
       });
     }
 
+    // Enhance order data with item details from item_quantities
+    const enhancedOrder = {
+      ...order,
+      itemDetails: order.item_quantities.map(qty => {
+        const item = order.items.find(item => item._id.toString() === qty.item_id.toString());
+        return {
+          ...qty,
+          itemData: item || null,
+          itemName: item?.productName || 'Unknown Item',
+          itemImage: item?.image || null,
+          itemPrice: item?.salePrice || item?.price || 0
+        };
+      })
+    };
+
     console.log('✅ adminGetOrderById success for orderId:', orderId);
 
     res.status(200).json({
       success: true,
-      order
+      order: enhancedOrder
     });
   } catch (error) {
     console.error("❌ Error fetching admin order by ID:", error);
@@ -2110,6 +2133,154 @@ exports.adminRejectOrder = async (req, res) => {
   }
 };
 
+// Cancel order with automatic refund and Shiprocket cancellation
+exports.adminCancelOrder = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { reason, notes, force = false } = req.body;
+
+    console.log(`🚫 Admin cancelling order ${orderId}:`, { reason, notes, force });
+
+    const order = await Order.findById(orderId);
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: "Order not found"
+      });
+    }
+
+    // Check if order can be cancelled
+    if (!force && ['shipped', 'delivered', 'cancelled'].includes(order.order_status?.toLowerCase())) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot cancel order that is already ${order.order_status}. Use force=true to override.`
+      });
+    }
+
+    // 1. Cancel Shiprocket shipment if it exists
+    if (order.shiprocket_shipment_id && order.shipping_status !== 'CANCELLED') {
+      try {
+        const token = await getShiprocketToken();
+        if (token) {
+          const cancelResponse = await fetch(`${SHIPROCKET_API_BASE}/orders/cancel/shipment/${order.shiprocket_shipment_id}`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              ids: [order.shiprocket_shipment_id]
+            })
+          });
+
+          const cancelData = await cancelResponse.json();
+          console.log(`📦 Shiprocket cancellation result:`, cancelData);
+
+          if (cancelResponse.ok) {
+            order.shipping_status = 'CANCELLED';
+            order.shipping_cancelled_at = new Date();
+          } else {
+            console.warn(`⚠️ Failed to cancel Shiprocket shipment:`, cancelData);
+          }
+        }
+      } catch (shipError) {
+        console.error("Error cancelling Shiprocket shipment:", shipError);
+        // Continue with order cancellation even if Shiprocket fails
+      }
+    }
+
+    // 2. Process refund if payment was made
+    if (order.payment_status === "Paid" && order.razorpay_payment_id) {
+      try {
+        const refundResponse = await fetch(`https://api.razorpay.com/v1/payments/${order.razorpay_payment_id}/refund`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Basic ${Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString("base64")}`,
+          },
+          body: JSON.stringify({ 
+            amount: order.total_price * 100, // Convert to paise
+            speed: "optimum",
+            notes: {
+              reason: reason || "Order cancelled by admin",
+              order_id: order._id.toString()
+            }
+          }),
+        });
+
+        const refundData = await refundResponse.json();
+        console.log(`💰 Refund result:`, refundData);
+
+        if (refundResponse.ok && refundData.id) {
+          order.refund_status = "Initiated";
+          order.refund_id = refundData.id;
+          order.refund_amount = refundData.amount / 100; // Convert back to rupees
+          order.refunded_at = new Date();
+        } else {
+          console.error(`❌ Refund failed:`, refundData);
+          throw new Error(`Refund failed: ${refundData.error?.description || 'Unknown error'}`);
+        }
+      } catch (refundError) {
+        console.error("Error processing refund:", refundError);
+        return res.status(500).json({ 
+          success: false, 
+          message: "Failed to process refund", 
+          error: refundError.message 
+        });
+      }
+    }
+
+    // 3. Restore inventory (add items back to stock)
+    try {
+      for (const entry of order.item_quantities || []) {
+        const item = await Item.findById(entry.item_id);
+        if (item && item.stock !== undefined) {
+          item.stock += entry.quantity;
+          await item.save();
+          console.log(`📦 Restored ${entry.quantity} units to item ${entry.item_id}`);
+        }
+      }
+    } catch (stockError) {
+      console.error("Error restoring inventory:", stockError);
+      // Continue with cancellation even if stock restoration fails
+    }
+
+    // 4. Update order status
+    order.order_status = "Cancelled";
+    order.cancelledAt = new Date();
+    order.cancellationReason = reason;
+    order.adminCancelled = true;
+    if (notes) {
+      order.adminNotes = notes;
+    }
+
+    await order.save();
+
+    console.log(`✅ Order ${orderId} cancelled successfully`);
+
+    res.status(200).json({
+      success: true,
+      message: "Order cancelled successfully",
+      order: {
+        _id: order._id,
+        order_status: order.order_status,
+        shipping_status: order.shipping_status,
+        refund_status: order.refund_status,
+        refund_amount: order.refund_amount,
+        cancelledAt: order.cancelledAt,
+        cancellationReason: order.cancellationReason
+      }
+    });
+  } catch (error) {
+    console.error("❌ Error cancelling order:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to cancel order",
+      error: error.message
+    });
+  }
+};
+
 // Allot vendor to order
 exports.adminAllotVendor = async (req, res) => {
   try {
@@ -2211,7 +2382,7 @@ exports.adminGetReturnRequests = async (req, res) => {
 
     const [returns, totalReturns] = await Promise.all([
       Order.find(query)
-        .populate('cart.itemId', 'productName image')
+        .populate('items', 'productName image')
         .sort({ "refund.initiatedAt": -1 })
         .skip(skip)
         .limit(parseInt(limit))
@@ -2309,7 +2480,7 @@ exports.adminGetExchangeRequests = async (req, res) => {
 
     const [exchanges, totalExchanges] = await Promise.all([
       Order.find(query)
-        .populate('cart.itemId', 'productName image')
+        .populate('items', 'productName image')
         .sort({ "exchange.initiatedAt": -1 })
         .skip(skip)
         .limit(parseInt(limit))
@@ -3251,6 +3422,211 @@ function generateFallbackDeliveryOptions(pickup, delivery, weight) {
     }
   ];
 }
+
+// Create Shipment
+exports.createShipment = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+
+    // Validate input
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid order ID format'
+      });
+    }
+
+    // Find the order
+    const order = await Order.findById(orderId).populate("items").populate("user");
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        error: 'Order not found'
+      });
+    }
+
+    // Check if order is accepted
+    if (order.order_status !== 'accepted') {
+      return res.status(400).json({
+        success: false,
+        error: 'Order must be accepted before creating shipment'
+      });
+    }
+
+    // Check if shipment already exists
+    if (order.shiprocket_shipment_id) {
+      return res.status(400).json({
+        success: false,
+        error: 'Shipment already exists for this order'
+      });
+    }
+
+    // Get Shiprocket token
+    const token = await getShiprocketToken();
+    if (!token) {
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to authenticate with Shiprocket'
+      });
+    }
+
+    // Calculate shipping dimensions
+    const totalWeight = Math.max(
+      order.items.reduce((total, item) => total + (item.weight || 0.5), 0),
+      0.5
+    );
+    const maxLength = Math.max(...order.items.map((item) => item.length ?? 0.5), 0.5);
+    const maxBreadth = Math.max(...order.items.map((item) => item.breadth ?? 0.5), 0.5);
+    const maxHeight = Math.max(...order.items.map((item) => item.height ?? 0.5), 0.5);
+
+    // Create shipment in Shiprocket
+    const shipmentResponse = await fetch(`${SHIPROCKET_API_BASE}/orders/create/adhoc`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        order_id: orderId,
+        order_date: new Date().toISOString(),
+        pickup_location: "warehouse",
+        billing_customer_name: order.address.firstName || "Guest",
+        billing_last_name: order.address.lastName || "N/A",
+        billing_address: order.address.address,
+        billing_city: order.address.city,
+        billing_pincode: order.address.pinCode,
+        billing_state: order.address.state,
+        billing_country: order.address.country || "India",
+        billing_email: order.user?.email || "customer@example.com",
+        billing_phone: order.user?.phNo || "9999999999",
+        shipping_is_billing: true,
+        payment_method: "Prepaid",
+        sub_total: order.total_price,
+        length: maxLength,
+        breadth: maxBreadth,
+        height: maxHeight,
+        weight: totalWeight,
+        order_items: order.item_quantities.map((entry) => {
+          const item = order.items.find((i) => i._id.toString() === entry.item_id.toString());
+          return {
+            name: item ? (item.productName || item.name) : "Unknown Item",
+            sku: entry.sku,
+            units: entry.quantity,
+            selling_price: item ? (item.salePrice || item.price || 0) : 0,
+          };
+        }),
+      }),
+    });
+
+    const shipmentData = await shipmentResponse.json();
+
+    if (shipmentData.status_code === 1) {
+      // Update order with shipment details
+      await Order.findByIdAndUpdate(orderId, {
+        shiprocket_shipment_id: shipmentData.shipment_id,
+        shiprocket_orderId: shipmentData.order_id
+      });
+
+      res.json({
+        success: true,
+        message: 'Shipment created successfully',
+        data: {
+          shipment_id: shipmentData.shipment_id,
+          order_id: shipmentData.order_id
+        }
+      });
+    } else {
+      res.status(400).json({
+        success: false,
+        error: 'Failed to create shipment',
+        details: shipmentData
+      });
+    }
+
+  } catch (error) {
+    console.error('Error creating shipment:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+};
+
+// Get Shipping Label
+exports.getShippingLabel = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+
+    // Validate input
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid order ID format'
+      });
+    }
+
+    // Find the order
+    const order = await Order.findById(orderId);
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        error: 'Order not found'
+      });
+    }
+
+    // Check if order has AWB code
+    if (!order.awb_code) {
+      return res.status(400).json({
+        success: false,
+        error: 'No AWB found for this order. Generate AWB first.'
+      });
+    }
+
+    // Get Shiprocket token
+    const token = await getShiprocketToken();
+    if (!token) {
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to authenticate with Shiprocket'
+      });
+    }
+
+    // Get shipping label from Shiprocket
+    const labelResponse = await fetch(`${SHIPROCKET_API_BASE}/courier/generate/label`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        shipment_id: order.shiprocket_shipment_id,
+      }),
+    });
+
+    const labelData = await labelResponse.json();
+
+    if (labelData.label_created === 1) {
+      res.json({
+        success: true,
+        label_url: labelData.label_url,
+        message: 'Label generated successfully'
+      });
+    } else {
+      res.status(400).json({
+        success: false,
+        error: 'Failed to generate label',
+        details: labelData
+      });
+    }
+
+  } catch (error) {
+    console.error('Error getting shipping label:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+};
 
 // Helper to check if pincode is Indian
 function isIndianPincode(pincode) {

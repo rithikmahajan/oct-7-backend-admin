@@ -11,12 +11,52 @@ export const fetchCategoriesForArrangement = createAsyncThunk(
   'arrangement/fetchCategoriesForArrangement',
   async (_, { rejectWithValue }) => {
     try {
-      const response = await API.get('/items/categories-arrangement');
-      if (response.data?.success) {
-        return response.data.data;
-      } else {
-        return rejectWithValue(response.data?.message || 'Failed to fetch categories');
+      // First get all categories
+      const categoriesResponse = await API.get('/categories');
+      if (!categoriesResponse.data?.success) {
+        return rejectWithValue('Failed to fetch categories');
       }
+      
+      const categories = categoriesResponse.data.data || [];
+      
+      // For each category, get its subcategories and items count
+      const categoriesWithData = await Promise.all(
+        categories.map(async (category) => {
+          try {
+            // Get subcategories for this category
+            const subcategoriesResponse = await API.get(`/subcategories/category/${category._id}`);
+            const subcategories = subcategoriesResponse.data?.success ? subcategoriesResponse.data.data : [];
+            
+            // Get items count for this category (from items that have this categoryId)
+            const itemsResponse = await API.get('/items');
+            const allItems = itemsResponse.data?.success ? itemsResponse.data.data : [];
+            const itemCount = allItems.filter(item => item.categoryId === category._id).length;
+            
+            return {
+              ...category,
+              subcategories: subcategories || [],
+              itemCount: itemCount || 0
+            };
+          } catch (error) {
+            console.error(`Error fetching data for category ${category.name}:`, error);
+            return {
+              ...category,
+              subcategories: [],
+              itemCount: 0
+            };
+          }
+        })
+      );
+      
+      // Sort by displayOrder if available, otherwise by creation date
+      const sortedCategories = categoriesWithData.sort((a, b) => {
+        if (a.displayOrder && b.displayOrder) {
+          return a.displayOrder - b.displayOrder;
+        }
+        return new Date(a.createdAt) - new Date(b.createdAt);
+      });
+      
+      return sortedCategories;
     } catch (error) {
       return rejectWithValue(error.response?.data?.message || error.message || 'Failed to fetch categories');
     }
@@ -28,21 +68,51 @@ export const fetchItemsForArrangement = createAsyncThunk(
   'arrangement/fetchItemsForArrangement',
   async ({ categoryId, subCategoryId }, { rejectWithValue }) => {
     try {
-      const params = new URLSearchParams();
-      if (categoryId && categoryId !== 'all') params.append('categoryId', categoryId);
-      if (subCategoryId && subCategoryId !== 'all') params.append('subCategoryId', subCategoryId);
+      console.log('🔄 fetchItemsForArrangement called with:', { categoryId, subCategoryId });
       
-      const response = await API.get(`/items/items-arrangement?${params.toString()}`);
-      if (response.data?.success) {
+      if (!categoryId || categoryId === 'all') {
+        console.log('⚠️ No categoryId provided, returning empty array');
         return {
-          items: response.data.data,
+          items: [],
           categoryId,
           subCategoryId
         };
-      } else {
+      }
+      
+      // Use the new items arrangement API endpoint
+      let url = `/items/items-arrangement?categoryId=${categoryId}`;
+      if (subCategoryId && subCategoryId !== 'all') {
+        url += `&subCategoryId=${subCategoryId}`;
+      }
+      
+      console.log('🔍 Fetching from URL:', url);
+      const response = await API.get(url);
+      
+      console.log('📦 API Response:', response.data);
+      
+      if (!response.data?.success) {
+        console.error('❌ API returned error:', response.data);
         return rejectWithValue(response.data?.message || 'Failed to fetch items');
       }
+      
+      const items = response.data.data || [];
+      console.log(`✅ Retrieved ${items.length} items for arrangement`);
+      
+      // Items are already sorted by the backend, but let's ensure consistency
+      const sortedItems = items.sort((a, b) => {
+        if (a.displayOrder !== undefined && b.displayOrder !== undefined) {
+          return a.displayOrder - b.displayOrder;
+        }
+        return new Date(a.createdAt) - new Date(b.createdAt);
+      });
+      
+      return {
+        items: sortedItems,
+        categoryId,
+        subCategoryId
+      };
     } catch (error) {
+      console.error('❌ Error in fetchItemsForArrangement:', error);
       return rejectWithValue(error.response?.data?.message || error.message || 'Failed to fetch items');
     }
   }
@@ -82,6 +152,36 @@ export const updateCategoriesDisplayOrder = createAsyncThunk(
   }
 );
 
+// Fetch subcategories for arrangement by category
+export const fetchSubCategoriesForArrangement = createAsyncThunk(
+  'arrangement/fetchSubCategoriesForArrangement',
+  async (categoryId, { rejectWithValue }) => {
+    try {
+      const response = await API.get(`/subcategories/category/${categoryId}`);
+      if (response.data?.success) {
+        const subcategories = response.data.data || [];
+        
+        // Sort by displayOrder if available, otherwise by creation date
+        const sortedSubCategories = subcategories.sort((a, b) => {
+          if (a.displayOrder && b.displayOrder) {
+            return a.displayOrder - b.displayOrder;
+          }
+          return new Date(a.createdAt) - new Date(b.createdAt);
+        });
+        
+        return {
+          subcategories: sortedSubCategories,
+          categoryId
+        };
+      } else {
+        return rejectWithValue(response.data?.message || 'Failed to fetch subcategories');
+      }
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.message || error.message || 'Failed to fetch subcategories');
+    }
+  }
+);
+
 // Update subcategories display order
 export const updateSubCategoriesDisplayOrder = createAsyncThunk(
   'arrangement/updateSubCategoriesDisplayOrder',
@@ -109,17 +209,22 @@ const initialState = {
   selectedCategory: null,
   selectedSubCategory: null,
   
+  // Subcategories data
+  subcategories: [],
+  originalSubCategories: [],
+  
   // Items data
   items: [],
   originalItems: [], // Store original order for reset functionality
   
   // UI state
   currentArrangementType: 'items', // 'items', 'categories', 'subcategories'
-  viewMode: 'grid', // 'grid', 'list', 'tile'
+  viewMode: 'arrangement', // 'arrangement', 'preview'
   
   // Loading states
   loading: {
     categories: false,
+    subcategories: false,
     items: false,
     updating: false
   },
@@ -127,6 +232,7 @@ const initialState = {
   // Error states
   error: {
     categories: null,
+    subcategories: null,
     items: null,
     updating: null
   },
@@ -145,6 +251,7 @@ const arrangementSlice = createSlice({
     setSelectedCategory: (state, action) => {
       state.selectedCategory = action.payload;
       state.selectedSubCategory = null; // Reset subcategory when category changes
+      state.subcategories = []; // Clear subcategories when category changes
       state.items = []; // Clear items when category changes
     },
     
@@ -176,6 +283,10 @@ const arrangementSlice = createSlice({
     // Update subcategories order locally for a specific category
     updateSubCategoriesOrderLocally: (state, action) => {
       const { categoryId, subcategories } = action.payload;
+      // Update the main subcategories array used for arrangement
+      state.subcategories = subcategories;
+      
+      // Also update the subcategories in the category object for consistency
       const category = state.categories.find(cat => cat._id === categoryId);
       if (category) {
         category.subcategories = subcategories;
@@ -187,6 +298,11 @@ const arrangementSlice = createSlice({
       state.items = [...state.originalItems];
     },
     
+    // Reset subcategories to original order
+    resetSubCategoriesOrder: (state) => {
+      state.subcategories = [...state.originalSubCategories];
+    },
+    
     // Clear errors
     clearError: (state, action) => {
       const errorType = action.payload;
@@ -195,6 +311,7 @@ const arrangementSlice = createSlice({
       } else {
         state.error = {
           categories: null,
+          subcategories: null,
           items: null,
           updating: null
         };
@@ -317,6 +434,24 @@ const arrangementSlice = createSlice({
         state.error.updating = action.payload;
         state.success.updating = false;
       });
+    
+    // Fetch subcategories for arrangement
+    builder
+      .addCase(fetchSubCategoriesForArrangement.pending, (state) => {
+        state.loading.subcategories = true;
+        state.error.subcategories = null;
+      })
+      .addCase(fetchSubCategoriesForArrangement.fulfilled, (state, action) => {
+        state.loading.subcategories = false;
+        state.subcategories = action.payload.subcategories;
+        state.originalSubCategories = [...action.payload.subcategories];
+        state.selectedCategory = action.payload.categoryId;
+        state.error.subcategories = null;
+      })
+      .addCase(fetchSubCategoriesForArrangement.rejected, (state, action) => {
+        state.loading.subcategories = false;
+        state.error.subcategories = action.payload;
+      });
   }
 });
 
@@ -330,6 +465,7 @@ export const {
   updateCategoriesOrderLocally,
   updateSubCategoriesOrderLocally,
   resetItemsOrder,
+  resetSubCategoriesOrder,
   clearError,
   clearSuccess
 } = arrangementSlice.actions;
@@ -337,6 +473,8 @@ export const {
 // Export selectors
 export const selectArrangementState = (state) => state.arrangement;
 export const selectCategories = (state) => state.arrangement.categories;
+export const selectSubCategories = (state) => state.arrangement.subcategories;
+export const selectOriginalSubCategories = (state) => state.arrangement.originalSubCategories;
 export const selectItems = (state) => state.arrangement.items;
 export const selectOriginalItems = (state) => state.arrangement.originalItems;
 export const selectSelectedCategory = (state) => state.arrangement.selectedCategory;

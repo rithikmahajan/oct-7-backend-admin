@@ -736,8 +736,16 @@ const DashboardProductData = memo(() => {
   // Fetch products on component mount and setup auto-refresh
   useEffect(() => {
     dispatch(fetchItems({ page: 1, limit: 50 }));
-    dispatch(fetchCategories());
-    dispatch(fetchSubCategories());
+    
+    // Only fetch categories if not already loaded
+    if (!categories || categories.length === 0) {
+      dispatch(fetchCategories());
+    }
+    
+    // Only fetch subcategories if not already loaded  
+    if (!subCategories || subCategories.length === 0) {
+      dispatch(fetchSubCategories());
+    }
     
     // Auto-refresh every 60 seconds for real-time data
     const refreshInterval = setInterval(() => {
@@ -746,7 +754,7 @@ const DashboardProductData = memo(() => {
     }, 60000);
 
     return () => clearInterval(refreshInterval);
-  }, [dispatch]);
+  }, [dispatch, categories, subCategories]);
 
   // Manual refresh function
   const refreshProducts = useCallback(() => {

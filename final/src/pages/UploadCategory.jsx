@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Search, Edit2, Trash2, ChevronDown, X, Upload, Image as ImageIcon } from 'lucide-react';
 import DeleteConfirmationModal from '../components/DeleteConfirmationModal';
@@ -14,6 +14,13 @@ import {
 const UploadCategory = () => {
   const dispatch = useDispatch();
   
+  // Debug render counter
+  const renderCount = useRef(0);
+  renderCount.current += 1;
+  
+  if (renderCount.current > 5 && process.env.NODE_ENV === 'development') {
+    console.warn('UploadCategory: High render count detected:', renderCount.current);
+  }
   
   // Redux state
   const { 
@@ -33,14 +40,17 @@ const UploadCategory = () => {
   // Create stable reference for admin status to prevent infinite loops
   const isAdmin = useMemo(() => user?.isAdmin === true, [user?.isAdmin]);
   
-  // Debug authentication state
+  // Debug authentication state - only log when user ID changes to prevent infinite loops
   useEffect(() => {
-    console.log('UploadCategory - Auth state:', {
-      isAuthenticated,
-      user: user ? { id: user._id, isAdmin: user.isAdmin, name: user.name } : null,
-      hasToken: !!token
-    });
-  }, [isAuthenticated, user, token]);
+    if (process.env.NODE_ENV === 'development') {
+      console.log('UploadCategory - Auth state:', {
+        isAuthenticated,
+        userId: user?._id,
+        isAdmin: user?.isAdmin,
+        hasToken: !!token
+      });
+    }
+  }, [isAuthenticated, user?._id, user?.isAdmin, token]);
 
   // Modal states
   const [modals, setModals] = useState({
@@ -51,40 +61,48 @@ const UploadCategory = () => {
     deleteSuccess: false
   });
 
-  // Form states
-  const [formData, setFormData] = useState({
-    selectedCategory: 'Category',
-    searchTerm: '',
-    newCategoryName: '',
-    newCategoryDescription: '',
-    uploadedImage: null,
-    imageFile: null
-  });
+  // Form states - separated to prevent object recreation issues
+  const [selectedCategory, setSelectedCategory] = useState('Category');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [newCategoryDescription, setNewCategoryDescription] = useState('');
+  const [uploadedImage, setUploadedImage] = useState(null);
+  const [imageFile, setImageFile] = useState(null);
 
   // Category states
   const [editingCategory, setEditingCategory] = useState(null);
   const [deletingCategory, setDeletingCategory] = useState(null);
 
-  // Load categories on component mount
+  // Load categories on component mount - only if not already loaded
   useEffect(() => {
-    console.log('UploadCategory: Fetching categories...');
-    dispatch(fetchCategories())
-      .then((result) => console.log('UploadCategory: Fetch result:', result))
-      .catch((error) => console.error('UploadCategory: Fetch error:', error));
-  }, [dispatch]); // Keep only dispatch dependency as it's stable
+    if (!categories || categories.length === 0) {
+      console.log('UploadCategory: Fetching categories...');
+      dispatch(fetchCategories())
+        .then((result) => console.log('UploadCategory: Fetch result:', result))
+        .catch((error) => console.error('UploadCategory: Fetch error:', error));
+    } else {
+      console.log('UploadCategory: Categories already loaded, skipping fetch');
+    }
+  }, [dispatch, categories]); // Include categories to check if already loaded
 
-  // Debug: Log categories data structure
+  // Debug: Log categories data structure - only once when categories first load
   useEffect(() => {
     if (categories && categories.length > 0) {
-      console.log('UploadCategory: Categories data structure:', categories);
-      console.log('UploadCategory: First category:', categories[0]);
-      categories.forEach((category, index) => {
-        if (!category.name) {
-          console.warn(`UploadCategory: Category at index ${index} has no name property:`, category);
-        }
-      });
+      console.log('UploadCategory: Categories loaded, count:', categories.length);
+      
+      // Only do detailed logging in development and for the first few items
+      if (process.env.NODE_ENV === 'development') {
+        console.log('UploadCategory: First category:', categories[0]);
+        
+        // Check for missing names only in first 10 categories to avoid excessive logging
+        categories.slice(0, 10).forEach((category, index) => {
+          if (!category.name) {
+            console.warn(`UploadCategory: Category at index ${index} has no name property:`, category);
+          }
+        });
+      }
     }
-  }, [categories]);
+  }, [categories.length]); // Only trigger when the count changes, not the entire array
 
   // Handle success/error messages
   useEffect(() => {
@@ -106,16 +124,16 @@ const UploadCategory = () => {
     }
   }, [error, dispatch]);
 
-  // Utility functions
-  const openModal = (modalName) => {
+  // Utility functions - memoized to prevent infinite re-renders
+  const openModal = useCallback((modalName) => {
     setModals(prev => ({ ...prev, [modalName]: true }));
-  };
+  }, []);
 
-  const closeModal = (modalName) => {
+  const closeModal = useCallback((modalName) => {
     setModals(prev => ({ ...prev, [modalName]: false }));
-  };
+  }, []);
 
-  const closeAllModals = () => {
+  const closeAllModals = useCallback(() => {
     setModals({
       add: false,
       edit: false,
@@ -123,31 +141,36 @@ const UploadCategory = () => {
       delete: false,
       deleteSuccess: false
     });
-  };
+  }, []);
 
-  const resetFormData = () => {
-    setFormData(prev => ({
-      ...prev,
-      newCategoryName: '',
-      newCategoryDescription: '',
-      uploadedImage: null,
-      imageFile: null
-    }));
+  const resetFormData = useCallback(() => {
+    setNewCategoryName('');
+    setNewCategoryDescription('');
+    setUploadedImage(null);
+    setImageFile(null);
     setEditingCategory(null);
     setDeletingCategory(null);
-  };
+  }, []);
 
-  const updateFormData = (key, value) => {
-    console.log(`updateFormData: ${key} = `, value);
-    setFormData(prev => {
-      const updated = { ...prev, [key]: value };
-      console.log('updateFormData: Updated formData:', updated);
-      return updated;
-    });
-  };
+  const updateFormData = useCallback((key, value) => {
+    // Only log in development and avoid excessive logging for search terms
+    if (process.env.NODE_ENV === 'development' && key !== 'searchTerm') {
+      console.log(`updateFormData: ${key} = `, value);
+    }
+    
+    switch(key) {
+      case 'selectedCategory': setSelectedCategory(value); break;
+      case 'searchTerm': setSearchTerm(value); break;
+      case 'newCategoryName': setNewCategoryName(value); break;
+      case 'newCategoryDescription': setNewCategoryDescription(value); break;
+      case 'uploadedImage': setUploadedImage(value); break;
+      case 'imageFile': setImageFile(value); break;
+      default: console.warn('Unknown form key:', key);
+    }
+  }, []);
 
   // Event handlers
-  const handleImageUpload = (event) => {
+  const handleImageUpload = useCallback((event) => {
     const file = event.target.files[0];
     if (file) {
       // Store both the file and preview
@@ -159,18 +182,35 @@ const UploadCategory = () => {
       };
       reader.readAsDataURL(file);
     }
-  };
+  }, [updateFormData]);
 
-  const handleRemoveImage = () => {
+  const handleRemoveImage = useCallback(() => {
     updateFormData('uploadedImage', null);
     updateFormData('imageFile', null);
-  };
+  }, [updateFormData]);
+
+  // Input change handlers - memoized to prevent re-renders
+  const handleNameChange = useCallback((e) => {
+    updateFormData('newCategoryName', e.target.value);
+  }, [updateFormData]);
+
+  const handleDescriptionChange = useCallback((e) => {
+    updateFormData('newCategoryDescription', e.target.value);
+  }, [updateFormData]);
+
+  const handleSearchChange = useCallback((e) => {
+    updateFormData('searchTerm', e.target.value);
+  }, [updateFormData]);
+
+  const handleCategorySelectChange = useCallback((e) => {
+    updateFormData('selectedCategory', e.target.value);
+  }, [updateFormData]);
 
   // Category management handlers
-  const handleAddNewCategory = () => {
+  const handleAddNewCategory = useCallback(() => {
     resetFormData();
     openModal('add');
-  };
+  }, [resetFormData, openModal]);
 
   const handleSaveNewCategory = async () => {
     console.log('handleSaveNewCategory: Starting with formData:', formData);
@@ -184,7 +224,7 @@ const UploadCategory = () => {
     console.log('handleSaveNewCategory: isAuthenticated:', isAuthenticated);
     
     // Validation checks
-    const categoryName = formData.newCategoryName.trim();
+    const categoryName = newCategoryName.trim();
     if (!categoryName) {
       alert('Please enter a category name');
       return;
@@ -195,20 +235,20 @@ const UploadCategory = () => {
       return;
     }
     
-    if (!formData.imageFile) {
+    if (!imageFile) {
       alert('Please upload an image');
       return;
     }
 
     // Validate image file
     const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-    if (!allowedTypes.includes(formData.imageFile.type)) {
+    if (!allowedTypes.includes(imageFile.type)) {
       alert('Please upload a valid image file (JPEG, PNG, or WebP)');
       return;
     }
 
     const maxSizeInMB = 5;
-    if (formData.imageFile.size > maxSizeInMB * 1024 * 1024) {
+    if (imageFile.size > maxSizeInMB * 1024 * 1024) {
       alert(`Image size must be less than ${maxSizeInMB}MB`);
       return;
     }
@@ -225,9 +265,9 @@ const UploadCategory = () => {
     }
 
     const categoryData = new FormData();
-    categoryData.append('name', formData.newCategoryName.trim());
-    categoryData.append('description', formData.newCategoryDescription.trim() || '');
-    categoryData.append('image', formData.imageFile);
+    categoryData.append('name', newCategoryName.trim());
+    categoryData.append('description', newCategoryDescription.trim() || '');
+    categoryData.append('image', imageFile);
 
     // Debug: Log FormData contents
     console.log('handleSaveNewCategory: FormData contents:');
@@ -237,9 +277,9 @@ const UploadCategory = () => {
 
     // Debug file details
     console.log('handleSaveNewCategory: Image file details:', {
-      name: formData.imageFile.name,
-      size: formData.imageFile.size,
-      type: formData.imageFile.type
+      name: imageFile.name,
+      size: imageFile.size,
+      type: imageFile.type
     });
 
     try {
@@ -279,7 +319,7 @@ const UploadCategory = () => {
   };
 
   const handleSaveEdit = async () => {
-    if (!formData.newCategoryName.trim()) {
+    if (!newCategoryName.trim()) {
       alert('Please enter a category name');
       return;
     }
@@ -290,11 +330,11 @@ const UploadCategory = () => {
     }
 
     const categoryData = new FormData();
-    categoryData.append('name', formData.newCategoryName.trim());
-    categoryData.append('description', formData.newCategoryDescription.trim() || '');
+    categoryData.append('name', newCategoryName.trim());
+    categoryData.append('description', newCategoryDescription.trim() || '');
     
-    if (formData.imageFile) {
-      categoryData.append('image', formData.imageFile);
+    if (imageFile) {
+      categoryData.append('image', imageFile);
     }
 
     try {
@@ -339,14 +379,16 @@ const UploadCategory = () => {
     resetFormData();
   };
 
-  // Computed values
-  const filteredCategories = (categories || []).filter(category => {
-    // Safely handle cases where category.name might be undefined or null
-    const categoryName = category?.name || '';
-    const searchTerm = formData?.searchTerm || '';
+  // Computed values - memoized to prevent infinite re-renders
+  const filteredCategories = useMemo(() => {
+    if (!categories || !Array.isArray(categories)) return [];
     
-    return categoryName.toLowerCase().includes(searchTerm.toLowerCase());
-  });
+    return categories.filter(category => {
+      // Safely handle cases where category.name might be undefined or null
+      const categoryName = category?.name || '';
+      return categoryName.toLowerCase().includes(searchTerm.toLowerCase());
+    });
+  }, [categories, searchTerm]);
 
   // Component renderers
   const renderImageUploadSection = (title = "Upload image") => (
@@ -354,10 +396,10 @@ const UploadCategory = () => {
       <h3 className="text-lg font-semibold text-gray-900 mb-6">{title}</h3>
       
       <div className="border-2 border-dashed border-gray-300 rounded-xl p-8 text-center bg-gray-50">
-        {formData.uploadedImage ? (
+        {uploadedImage ? (
           <div className="space-y-4">
             <img
-              src={formData.uploadedImage}
+              src={uploadedImage}
               alt="Category"
               className="mx-auto w-32 h-32 object-cover rounded-lg"
             />
@@ -402,15 +444,15 @@ const UploadCategory = () => {
       
       <input
         type="text"
-        value={formData.newCategoryName}
-        onChange={(e) => updateFormData('newCategoryName', e.target.value)}
+        value={newCategoryName}
+        onChange={handleNameChange}
         className="w-full px-4 py-4 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-base"
         placeholder={placeholder}
       />
       
       <textarea
-        value={formData.newCategoryDescription}
-        onChange={(e) => updateFormData('newCategoryDescription', e.target.value)}
+        value={newCategoryDescription}
+        onChange={handleDescriptionChange}
         className="w-full px-4 py-4 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-base resize-none"
         placeholder="Enter category description (optional)"
         rows={3}
@@ -561,8 +603,8 @@ const UploadCategory = () => {
                 <input
                   type="text"
                   placeholder="Search"
-                  value={formData.searchTerm}
-                  onChange={(e) => updateFormData('searchTerm', e.target.value)}
+                  value={searchTerm}
+                  onChange={handleSearchChange}
                   className="block w-80 pl-10 pr-3 py-2.5 border border-gray-300 rounded-lg bg-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
                 />
               </div>
@@ -570,8 +612,8 @@ const UploadCategory = () => {
               {/* Category Dropdown */}
               <div className="relative">
                 <select
-                  value={formData.selectedCategory}
-                  onChange={(e) => updateFormData('selectedCategory', e.target.value)}
+                  value={selectedCategory}
+                  onChange={handleCategorySelectChange}
                   className="appearance-none bg-white border border-gray-300 rounded-lg px-4 py-3 pr-8 text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-48"
                 >
                   <option value="Category" disabled>Category</option>
@@ -626,7 +668,7 @@ const UploadCategory = () => {
               ) : filteredCategories.length === 0 ? (
                 <div className="p-8 text-center">
                   <p className="text-gray-500">No categories found</p>
-                  {formData.searchTerm && (
+                  {searchTerm && (
                     <p className="text-sm text-gray-400 mt-2">
                       Try adjusting your search term
                     </p>

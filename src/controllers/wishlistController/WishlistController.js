@@ -263,3 +263,269 @@ exports.transferGuestWishlist = async (req, res) => {
         res.status(500).json(ApiResponse(null, "Error transferring guest wishlist", false, 500));
     }
 };
+
+// ✅ Move a single item from wishlist to cart (supports both authenticated and guest users)
+exports.moveToCart = async (req, res) => {
+    try {
+        const { itemId, size, sku, quantity = 1, sessionId } = req.body;
+        const isAuthenticated = req.user && req.user._id;
+        
+        if (!isAuthenticated && !sessionId) {
+            return res.status(400).json(ApiResponse(
+                null, 
+                "Either authentication or sessionId is required", 
+                false, 
+                400
+            ));
+        }
+
+        const userId = isAuthenticated ? req.user._id : null;
+
+        // Verify the item exists in the wishlist
+        let wishlistItem;
+        if (isAuthenticated) {
+            wishlistItem = await Wishlist.findOne({ user: userId, item: itemId });
+        } else {
+            wishlistItem = await GuestWishlist.findOne({ sessionId, item: itemId });
+        }
+
+        if (!wishlistItem) {
+            return res.status(404).json(ApiResponse(null, "Item not found in wishlist", false, 404));
+        }
+
+        // Check if the item exists in the Item collection
+        const itemExists = await Item.findById(itemId);
+        if (!itemExists) {
+            return res.status(404).json(ApiResponse(null, "Item not found", false, 404));
+        }
+
+        // Validate size and SKU if provided
+        let sizeVariant;
+        if (size) {
+            if (sku) {
+                sizeVariant = itemExists.sizes.find(s => s.size === size && s.sku === sku);
+            } else {
+                sizeVariant = itemExists.sizes.find(s => s.size === size);
+            }
+            
+            if (!sizeVariant) {
+                return res.status(400).json(ApiResponse(
+                    {
+                        availableSizes: itemExists.sizes.map(s => ({ size: s.size, sku: s.sku })),
+                        requestedSize: size,
+                        requestedSku: sku
+                    }, 
+                    "Invalid size or SKU", 
+                    false, 
+                    400
+                ));
+            }
+        }
+
+        // Import cart models
+        const Cart = require("../../models/Cart");
+        const GuestCart = require("../../models/GuestCart");
+
+        // Add to cart
+        if (isAuthenticated) {
+            // Check if item already exists in cart
+            const existingCartItem = await Cart.findOne({ 
+                user: userId, 
+                item: itemId, 
+                size: size || sizeVariant?.size,
+                sku: sku || sizeVariant?.sku 
+            });
+
+            if (existingCartItem) {
+                // Update quantity
+                existingCartItem.quantity += quantity;
+                await existingCartItem.save();
+            } else {
+                // Create new cart item
+                const newCartItem = new Cart({
+                    user: userId,
+                    item: itemId,
+                    size: size || sizeVariant?.size || itemExists.sizes[0]?.size,
+                    sku: sku || sizeVariant?.sku || itemExists.sizes[0]?.sku,
+                    quantity
+                });
+                await newCartItem.save();
+            }
+        } else {
+            // Guest user
+            const existingGuestCartItem = await GuestCart.findOne({ 
+                sessionId, 
+                item: itemId, 
+                size: size || sizeVariant?.size,
+                sku: sku || sizeVariant?.sku 
+            });
+
+            if (existingGuestCartItem) {
+                // Update quantity
+                existingGuestCartItem.quantity += quantity;
+                await existingGuestCartItem.save();
+            } else {
+                // Create new guest cart item
+                const newGuestCartItem = new GuestCart({
+                    sessionId,
+                    item: itemId,
+                    size: size || sizeVariant?.size || itemExists.sizes[0]?.size,
+                    sku: sku || sizeVariant?.sku || itemExists.sizes[0]?.sku,
+                    quantity
+                });
+                await newGuestCartItem.save();
+            }
+        }
+
+        // Remove from wishlist
+        await wishlistItem.deleteOne();
+
+        res.status(200).json(ApiResponse(
+            { 
+                itemId, 
+                size: size || sizeVariant?.size || itemExists.sizes[0]?.size,
+                sku: sku || sizeVariant?.sku || itemExists.sizes[0]?.sku,
+                quantity 
+            }, 
+            "Item moved from wishlist to cart successfully", 
+            true, 
+            200
+        ));
+
+    } catch (error) {
+        console.error("Error moving item from wishlist to cart:", error);
+        res.status(500).json(ApiResponse(null, "Error moving item to cart", false, 500));
+    }
+};
+
+// ✅ Move all items from wishlist to cart (supports both authenticated and guest users)
+exports.moveAllToCart = async (req, res) => {
+    try {
+        const { sessionId, defaultSize = null } = req.body;
+        const isAuthenticated = req.user && req.user._id;
+        
+        if (!isAuthenticated && !sessionId) {
+            return res.status(400).json(ApiResponse(
+                null, 
+                "Either authentication or sessionId is required", 
+                false, 
+                400
+            ));
+        }
+
+        const userId = isAuthenticated ? req.user._id : null;
+
+        // Get all wishlist items
+        let wishlistItems;
+        if (isAuthenticated) {
+            wishlistItems = await Wishlist.find({ user: userId }).populate('item');
+        } else {
+            wishlistItems = await GuestWishlist.find({ sessionId }).populate('item');
+        }
+
+        if (wishlistItems.length === 0) {
+            return res.status(404).json(ApiResponse(null, "No items found in wishlist", false, 404));
+        }
+
+        // Import cart models
+        const Cart = require("../../models/Cart");
+        const GuestCart = require("../../models/GuestCart");
+
+        const movedItems = [];
+        const failedItems = [];
+
+        // Process each wishlist item
+        for (const wishlistItem of wishlistItems) {
+            try {
+                const item = wishlistItem.item;
+                
+                if (!item) {
+                    failedItems.push({ itemId: wishlistItem.item, reason: "Item not found" });
+                    continue;
+                }
+
+                // Use default size if available, otherwise use first available size
+                const sizeToUse = defaultSize || item.sizes[0]?.size;
+                const skuToUse = item.sizes.find(s => s.size === sizeToUse)?.sku || item.sizes[0]?.sku;
+
+                if (isAuthenticated) {
+                    // Check if item already exists in cart
+                    const existingCartItem = await Cart.findOne({ 
+                        user: userId, 
+                        item: item._id, 
+                        size: sizeToUse,
+                        sku: skuToUse 
+                    });
+
+                    if (existingCartItem) {
+                        existingCartItem.quantity += 1;
+                        await existingCartItem.save();
+                    } else {
+                        const newCartItem = new Cart({
+                            user: userId,
+                            item: item._id,
+                            size: sizeToUse,
+                            sku: skuToUse,
+                            quantity: 1
+                        });
+                        await newCartItem.save();
+                    }
+                } else {
+                    // Guest user
+                    const existingGuestCartItem = await GuestCart.findOne({ 
+                        sessionId, 
+                        item: item._id, 
+                        size: sizeToUse,
+                        sku: skuToUse 
+                    });
+
+                    if (existingGuestCartItem) {
+                        existingGuestCartItem.quantity += 1;
+                        await existingGuestCartItem.save();
+                    } else {
+                        const newGuestCartItem = new GuestCart({
+                            sessionId,
+                            item: item._id,
+                            size: sizeToUse,
+                            sku: skuToUse,
+                            quantity: 1
+                        });
+                        await newGuestCartItem.save();
+                    }
+                }
+
+                movedItems.push({
+                    itemId: item._id,
+                    name: item.name,
+                    size: sizeToUse,
+                    sku: skuToUse
+                });
+
+                // Remove from wishlist
+                await wishlistItem.deleteOne();
+
+            } catch (error) {
+                failedItems.push({ 
+                    itemId: wishlistItem.item._id || wishlistItem.item, 
+                    reason: error.message 
+                });
+            }
+        }
+
+        res.status(200).json(ApiResponse(
+            { 
+                movedItems,
+                failedItems,
+                totalMoved: movedItems.length,
+                totalFailed: failedItems.length
+            }, 
+            `Successfully moved ${movedItems.length} items from wishlist to cart`, 
+            true, 
+            200
+        ));
+
+    } catch (error) {
+        console.error("Error moving all items from wishlist to cart:", error);
+        res.status(500).json(ApiResponse(null, "Error moving items to cart", false, 500));
+    }
+};
