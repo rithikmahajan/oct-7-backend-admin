@@ -22,6 +22,7 @@ const {
 const adminSetupService = require("../services/adminSetupService");
 const { verify } = require("jsonwebtoken"); // JWT verification (unused in this code, consider removing)
 const { verifyToken } = require("../middleware/VerifyToken"); // Middleware to verify JWT tokens
+const { optionalVerifyToken } = require("../middleware/OptionalAuth"); // Optional authentication middleware
 
 // Initialize an Express router instance
 const authRouter = express.Router();
@@ -93,8 +94,12 @@ authRouter
   .post("/refresh-token", verifyToken, refreshToken)
 
   // GET /api/auth/logout
-  // Handles user logout (e.g., clears tokens or sessions)
-  .get("/logout", logout)
+  // Handles user logout (e.g., clears tokens or sessions) - Optional auth allows unauthenticated logout
+  .get("/logout", optionalVerifyToken, logout)
+
+  // POST /api/auth/logout
+  // Handles user logout via POST method (for frontend compatibility) - Optional auth allows unauthenticated logout
+  .post("/logout", optionalVerifyToken, logout)
 
   // Admin management routes (permanent)
   // GET /api/auth/admin/status

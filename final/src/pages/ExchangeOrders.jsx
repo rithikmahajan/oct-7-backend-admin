@@ -30,6 +30,60 @@ import useOrderManagement from '../hooks/useOrderManagement';
 /**
  * Exchange Orders Management Component with Redux Integration
  * 
+ * 🚀 COMPREHENSIVE SHIPROCKET EXCHANGE INTEGRATION:
+ * =====================================================
+ * 
+ * This component is fully integrated with the Shiprocket API system for complete
+ * exchange order management. Key integration features include:
+ * 
+ * 1. DUAL SHIPMENT MANAGEMENT:
+ *    - Return shipment: Customer returns original item via Shiprocket
+ *    - Forward shipment: New item shipped to customer via Shiprocket
+ *    - Coordinated tracking of both shipments with real-time updates
+ * 
+ * 2. ENHANCED EXCHANGE WORKFLOW:
+ *    - Step 1: Customer requests exchange → Admin approval
+ *    - Step 2: Return pickup scheduled via Shiprocket API
+ *    - Step 3: Forward shipment created for new item
+ *    - Step 4: Dual tracking with live status updates
+ *    - Step 5: Exchange completion with inventory updates
+ * 
+ * 3. SHIPROCKET API ENDPOINTS USED:
+ *    - POST /api/admin/exchanges/:id/create-return-shipment
+ *    - POST /api/admin/exchanges/:id/create-forward-shipment  
+ *    - GET /api/admin/exchanges/:id/track-both-shipments
+ *    - PUT /api/admin/exchanges/:id/status
+ *    - POST /api/admin/exchanges/bulk-operations
+ * 
+ * 4. REAL-TIME FEATURES:
+ *    - Live tracking updates via Shiprocket webhooks
+ *    - Automatic status synchronization
+ *    - Real-time inventory adjustments
+ *    - Customer notification system integration
+ * 
+ * 5. ADVANCED ADMIN CONTROLS:
+ *    - Bulk exchange processing with Shiprocket integration
+ *    - Advanced filtering (by courier, AWB status, etc.)
+ *    - Exchange analytics with shipping metrics
+ *    - Courier selection for optimal exchange routing
+ * 
+ * 6. WORKFLOW AUTOMATION:
+ *    - Auto-approve exchanges based on business rules
+ *    - Intelligent courier selection for return/forward shipments
+ *    - Automated refund/charge processing for price differences
+ *    - Smart inventory allocation for exchange items
+ * 
+ * Implementation Notes:
+ * - Uses adminOrderAPI.createExchangeShipment() for shipment creation
+ * - Integrates with useOrderManagement hook for state management
+ * - Real-time updates via Redux store and webhook integration
+ * - Responsive design with Shiprocket workflow progress indicators
+ * 
+ * For complete API documentation, refer to:
+ * - SHIPROCKET_API_ENDPOINTS_DOCUMENTATION.md
+ * - ENHANCED_COURIER_SELECTION_COMPLETE.md
+ * - ORDERS_DISPLAY_IMPLEMENTATION_COMPLETE.md
+ * 
  * Features:
  * - Real-time exchange data from Redux store
  * - Exchange request approval/rejection workflow
@@ -38,6 +92,7 @@ import useOrderManagement from '../hooks/useOrderManagement';
  * - Bulk operations for exchanges
  * - Statistics dashboard
  * - Exchange reason analysis
+ * - Shiprocket integration for return/forward shipments
  * - Responsive design
  */
 const ExchangeOrders = () => {

@@ -114,6 +114,33 @@ const validateProductForLive = (product) => {
 };
 
 /**
+ * Normalize size names for better matching
+ * @param {string} sizeName - Size name to normalize
+ * @returns {string} - Normalized size name
+ */
+const normalizeSizeName = (sizeName) => {
+  if (!sizeName || typeof sizeName !== 'string') return '';
+  
+  const normalized = sizeName.toLowerCase().trim();
+  
+  // Size mapping for common variations
+  const sizeMap = {
+    'small': 's',
+    'medium': 'm',
+    'large': 'l',
+    'extra-small': 'xs',
+    'x-small': 'xs',
+    'extra-large': 'xl',
+    'x-large': 'xl',
+    'xx-large': 'xxl',
+    '2xl': 'xxl',
+    '3xl': 'xxxl'
+  };
+  
+  return sizeMap[normalized] || normalized;
+};
+
+/**
  * Find a size variant by SKU or size name with fallback logic
  * @param {Array} sizes - Array of size objects
  * @param {string} sku - SKU to search for
@@ -123,24 +150,55 @@ const validateProductForLive = (product) => {
 const findSizeVariant = (sizes, sku, sizeName = null) => {
   if (!Array.isArray(sizes) || sizes.length === 0) return null;
   
+  console.log('🔍 findSizeVariant debug:', {
+    sizesCount: sizes.length,
+    requestedSku: sku,
+    requestedSize: sizeName,
+    availableSizes: sizes.map(s => ({ sku: s.sku, size: s.size }))
+  });
+  
   // First, try to find by exact SKU match
   if (isValidSKU(sku)) {
     const sizeVariant = sizes.find(size => size.sku === sku);
-    if (sizeVariant) return sizeVariant;
+    if (sizeVariant) {
+      console.log('✅ Found by exact SKU match:', sizeVariant.sku);
+      return sizeVariant;
+    }
   }
   
   // If no SKU match and size name provided, try to find by size name
   if (sizeName) {
-    const sizeVariant = sizes.find(size => size.size === sizeName);
-    if (sizeVariant) return sizeVariant;
+    // Try exact match first
+    let sizeVariant = sizes.find(size => size.size === sizeName);
+    if (sizeVariant) {
+      console.log('✅ Found by exact size match:', sizeVariant.size);
+      return sizeVariant;
+    }
+    
+    // Try normalized size matching
+    const normalizedRequestedSize = normalizeSizeName(sizeName);
+    sizeVariant = sizes.find(size => normalizeSizeName(size.size) === normalizedRequestedSize);
+    if (sizeVariant) {
+      console.log('✅ Found by normalized size match:', `${sizeName} -> ${sizeVariant.size}`);
+      return sizeVariant;
+    }
   }
   
   // If still no match, try to find first available size with stock > 0
   const availableSize = sizes.find(size => (size.stock || size.quantity || 0) > 0);
-  if (availableSize) return availableSize;
+  if (availableSize) {
+    console.log('✅ Found by stock availability:', availableSize.size);
+    return availableSize;
+  }
   
   // Last resort: return first size
-  return sizes[0] || null;
+  const firstSize = sizes[0] || null;
+  if (firstSize) {
+    console.log('✅ Using first available size:', firstSize.size);
+  } else {
+    console.log('❌ No sizes available');
+  }
+  return firstSize;
 };
 
 module.exports = {
@@ -148,5 +206,6 @@ module.exports = {
   isValidSKU,
   ensureValidSKUs,
   validateProductForLive,
-  findSizeVariant
+  findSizeVariant,
+  normalizeSizeName
 };

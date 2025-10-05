@@ -12,6 +12,14 @@ const {
   convertPrice, 
   formatPriceWithCurrency
 } = require("../../utils/currencyUtils");
+
+// Import enhanced price calculation utilities
+const {
+  calculateEffectivePrice,
+  calculateCartTotal,
+  validateItemPrice,
+  formatPrice
+} = require("../../utils/priceCalculation");
 const { 
   calculateShippingCost, 
   isIndianLocation 
@@ -219,7 +227,7 @@ exports.createOrder = async (req, res) => {
       return res.status(400).json({ error: "One or more items not found" });
     }
 
-    // Enhanced SKU validation with fallback handling using utility
+    // Enhanced cart validation with robust price calculation
     const itemDetails = await Item.find({ _id: { $in: itemIds } });
     const validatedCart = [];
     
@@ -230,12 +238,37 @@ exports.createOrder = async (req, res) => {
         return res.status(400).json({ error: `Item not found for item ${itemId}` });
       }
       
+      // 🔍 DEBUG: Log cart item and available sizes before lookup
+      console.log(`🔍 DEBUG: Finding size variant for ${detail.productName}:`, {
+        cartItem: {
+          sku: cartItem.sku,
+          size: cartItem.size,
+          itemId: itemId
+        },
+        availableSizes: detail.sizes.map(s => ({
+          sku: s.sku,
+          size: s.size,
+          stock: s.stock || s.quantity
+        }))
+      });
+
       // Use utility function to find size variant with fallback logic
       const sizeVariant = findSizeVariant(detail.sizes, cartItem.sku, cartItem.size);
       
       if (!sizeVariant) {
+        console.error(`❌ No size variant found for ${detail.productName}:`, {
+          requestedSku: cartItem.sku,
+          requestedSize: cartItem.size,
+          availableSizes: detail.sizes.map(s => ({ sku: s.sku, size: s.size }))
+        });
+        
         return res.status(400).json({ 
-          error: `No valid size variant found for item ${detail.productName} (ID: ${cartItem.itemId}). Please ensure the item has at least one size configured with a valid SKU.` 
+          error: `No valid size variant found for item ${detail.productName} (ID: ${itemId})`,
+          details: {
+            requestedSku: cartItem.sku,
+            requestedSize: cartItem.size,
+            availableSizes: detail.sizes.map(s => ({ sku: s.sku, size: s.size }))
+          }
         });
       }
       
@@ -247,39 +280,109 @@ exports.createOrder = async (req, res) => {
         });
       }
       
-      console.log(`✅ Validated cart item: ${detail.productName} - Size: ${sizeVariant.size}, SKU: ${sizeVariant.sku}, Stock: ${availableStock}`);
+      // �️ ENHANCED PRICE CALCULATION: Handle both regular and sale prices
+      const priceCalculation = calculateEffectivePrice(sizeVariant);
+      
+      if (!priceCalculation.hasValidPrice) {
+        return res.status(400).json({
+          error: `No valid price configured for item ${detail.productName} (Size: ${sizeVariant.size}). Please set either regularPrice or salePrice.`
+        });
+      }
+      
+      // 🐛 DEBUG: Log comprehensive price information
+      console.log(`💰 ENHANCED PRICE DEBUG for ${detail.productName}:`, {
+        itemId: itemId,
+        sku: sizeVariant.sku,
+        size: sizeVariant.size,
+        frontendPrice: cartItem.price,
+        dbRegularPrice: sizeVariant.regularPrice,
+        dbSalePrice: sizeVariant.salePrice,
+        effectivePrice: priceCalculation.effectivePrice,
+        priceType: priceCalculation.priceType,
+        isOnSale: priceCalculation.isOnSale,
+        savings: priceCalculation.savings,
+        discountPercentage: priceCalculation.discountPercentage,
+        stock: availableStock
+      });
+      
+      console.log(`✅ Validated cart item: ${detail.productName} - Size: ${sizeVariant.size}, SKU: ${sizeVariant.sku}, Stock: ${availableStock}, Price: ${formatPrice(priceCalculation.effectivePrice)} (${priceCalculation.priceType})`);
+      
+      // Validate frontend price against calculated price
+      const priceValidation = validateItemPrice(cartItem, detail);
+      if (!priceValidation.isValid) {
+        console.warn(`⚠️ Price validation warning: ${priceValidation.error}`);
+        console.warn(`Frontend: ${formatPrice(priceValidation.frontendPrice)}, Database: ${formatPrice(priceValidation.dbPrice)}`);
+      }
       
       validatedCart.push({
         ...cartItem,
         itemId: itemId, // Ensure we have itemId field
         sku: sizeVariant.sku,
         size: sizeVariant.size,
-        price: sizeVariant.regularPrice || sizeVariant.salePrice || 0,
-        itemName: detail.productName
+        price: priceCalculation.effectivePrice, // Use calculated effective price
+        originalPrice: priceCalculation.originalPrice, // Store original price
+        salePrice: priceCalculation.salePrice, // Store sale price
+        priceType: priceCalculation.priceType, // Store price type
+        isOnSale: priceCalculation.isOnSale, // Store sale status
+        savings: priceCalculation.savings, // Store savings amount
+        discountPercentage: priceCalculation.discountPercentage, // Store discount percentage
+        frontendPrice: cartItem.price, // Keep track of frontend price for comparison
+        itemName: detail.productName,
+        sizeVariant: sizeVariant // Store size variant for further calculations
       });
     }
 
-    // Calculate and validate the total amount based on cart items
-    let calculatedAmount = 0;
-    for (const cartItem of validatedCart) {
-      const itemTotal = cartItem.price * cartItem.quantity;
-      calculatedAmount += itemTotal;
-      console.log(`💰 Item: ${cartItem.itemName} - Price: ₹${cartItem.price} x Qty: ${cartItem.quantity} = ₹${itemTotal}`);
-    }
+    // 💰 ENHANCED CART TOTAL CALCULATION using utility
+    const cartCalculation = calculateCartTotal(validatedCart, {
+      taxRate: 0, // Configure as needed
+      shippingFee: 0, // Configure as needed
+      discountAmount: 0 // Configure as needed
+    });
+    
+    console.log(`📊 ENHANCED CART CALCULATION:`, {
+      subtotal: formatPrice(cartCalculation.subtotal),
+      totalSavings: formatPrice(cartCalculation.totalSavings),
+      averageDiscount: `${cartCalculation.averageDiscount}%`,
+      taxAmount: formatPrice(cartCalculation.taxAmount),
+      shippingFee: formatPrice(cartCalculation.shippingFee),
+      discountAmount: formatPrice(cartCalculation.discountAmount),
+      finalTotal: formatPrice(cartCalculation.total),
+      itemCount: cartCalculation.itemCalculations.length,
+      totalQuantity: cartCalculation.itemCalculations.reduce((sum, item) => sum + item.quantity, 0)
+    });
+    
+    // Detailed item breakdown for debugging
+    console.log(`📊 ITEM BREAKDOWN:`, cartCalculation.itemCalculations.map(item => ({
+      name: item.itemName,
+      quantity: item.quantity,
+      unitPrice: formatPrice(item.unitPrice),
+      totalPrice: formatPrice(item.itemTotal),
+      savings: formatPrice(item.itemSavings),
+      priceType: item.priceType,
+      isOnSale: item.isOnSale
+    })));
+    
+    const calculatedAmount = cartCalculation.total;
     
     console.log('💵 Amount Validation:');
     console.log('Frontend sent amount:', amount);
     console.log('Backend calculated amount:', calculatedAmount);
+    console.log('Total savings:', formatPrice(cartCalculation.totalSavings));
+    console.log('Average discount:', `${cartCalculation.averageDiscount}%`);
     
-    // Use calculated amount for accuracy, but warn if there's a mismatch
+    // 🛡️ SECURITY FIX: Always use backend calculated amount for security
     let finalAmount = calculatedAmount;
-    if (Math.abs(calculatedAmount - amount) > 1) { // Allow 1 rupee difference for rounding
+    
+    if (Math.abs(calculatedAmount - amount) > 0.01) { // Allow 1 paisa difference for rounding
       console.warn('⚠️ Amount mismatch detected!');
+      console.warn(`Frontend sent: ₹${amount}, Backend calculated: ₹${calculatedAmount}`);
       console.warn('Using backend calculated amount for security:', calculatedAmount);
     } else {
-      console.log('✅ Amount validation passed');
-      finalAmount = amount; // Use frontend amount if it matches
+      console.log('✅ Amount validation passed - amounts match');
+      console.log(`Both frontend and backend agree on amount: ₹${calculatedAmount}`);
     }
+    
+    console.log(`💰 Final amount to be used: ₹${finalAmount}`);
 
     // Debug Razorpay configuration
     console.log('🔐 Razorpay Configuration Debug:');
@@ -306,16 +409,109 @@ exports.createOrder = async (req, res) => {
     const order = await razorpay.orders.create(options);
     console.log('✅ Razorpay order created successfully:', order.id);
 
-    // Prepare item_quantities with validated SKUs
-    const itemQuantities = validatedCart.map(cartItem => ({
-      item_id: cartItem.itemId,
-      sku: cartItem.sku,
-      quantity: cartItem.quantity,
-      size: cartItem.size,
-      price: cartItem.price
-    }));
+    // Prepare item_quantities with comprehensive pricing information
+    const itemQuantities = validatedCart.map(cartItem => {
+      const itemQuantity = {
+        item_id: cartItem.itemId,
+        sku: cartItem.sku,
+        quantity: cartItem.quantity,
+        size: cartItem.size,
+        price: cartItem.price, // Effective price (regularPrice or salePrice)
+        
+        // 🆕 ENHANCED PRICING FIELDS
+        original_price: cartItem.originalPrice, // Always the regular price
+        sale_price: cartItem.salePrice, // Sale price if available
+        price_type: cartItem.priceType, // 'regular' or 'sale'
+        is_on_sale: cartItem.isOnSale, // Boolean flag
+        savings: cartItem.savings, // Amount saved if on sale
+        discount_percentage: cartItem.discountPercentage, // Percentage discount
+        
+        // Frontend comparison for debugging
+        frontend_price: cartItem.frontendPrice
+      };
+      
+      // 🐛 DEBUG: Log each item quantity being prepared with enhanced pricing
+      console.log(`📦 Preparing enhanced item_quantity:`, {
+        itemId: itemQuantity.item_id,
+        sku: itemQuantity.sku,
+        size: itemQuantity.size,
+        effectivePrice: formatPrice(itemQuantity.price),
+        priceType: itemQuantity.price_type,
+        isOnSale: itemQuantity.is_on_sale,
+        savings: formatPrice(itemQuantity.savings),
+        discountPercentage: `${itemQuantity.discount_percentage}%`
+      });
+      
+      return itemQuantity;
+    });
 
-    // Save Order in Database with normalized address
+    console.log(`📋 Total itemQuantities prepared: ${itemQuantities.length}`);
+
+    // 🆕 ENHANCED ORDER DATA STRUCTURE - Comprehensive order information capture
+    // Prepare complete order metadata following the specification
+    const orderMetadata = {
+      orderId: `ORD-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`,
+      orderNumber: `YRA${String(Date.now()).slice(-6)}`,
+      orderStatus: "pending",
+      paymentStatus: "pending", 
+      fulfillmentStatus: "pending",
+      source: req.headers['user-agent']?.includes('iOS') ? 'mobile_app_ios' : 
+              req.headers['user-agent']?.includes('Android') ? 'mobile_app_android' : 'web_app',
+      deviceInfo: {
+        platform: req.headers['user-agent']?.includes('iOS') ? 'iOS' : 
+                  req.headers['user-agent']?.includes('Android') ? 'Android' : 'Web',
+        userAgent: req.headers['user-agent'] || 'Unknown'
+      },
+      orderNotes: req.body.orderNotes || "Order placed via mobile app",
+      priority: "normal",
+      estimatedDelivery: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], // 3 days from now
+      ipAddress: req.ip || req.connection.remoteAddress || "Unknown",
+      sessionId: req.session?.id || `session_${Date.now()}`
+    };
+
+    // Calculate shipping charges (free delivery over ₹500)
+    const freeDeliveryThreshold = 500;
+    const shippingCharges = finalAmount >= freeDeliveryThreshold ? 0 : 50;
+    const freeDeliveryApplied = finalAmount >= freeDeliveryThreshold;
+    
+    // Calculate tax breakdown (18% GST for India)
+    const subtotalBeforeTax = finalAmount / 1.18;
+    const taxAmount = finalAmount - subtotalBeforeTax;
+    const cgst = taxAmount / 2; // 9% CGST
+    const sgst = taxAmount / 2; // 9% SGST
+
+    // Prepare comprehensive order summary
+    const orderSummary = {
+      subtotal: cartCalculation.subtotal,
+      shippingCharges: shippingCharges,
+      taxAmount: taxAmount,
+      discountAmount: cartCalculation.totalSavings,
+      couponCode: req.body.couponCode || null,
+      couponDiscount: req.body.couponDiscount || 0,
+      totalAmount: finalAmount,
+      currency: "INR",
+      freeDeliveryApplied: freeDeliveryApplied,
+      shippingThreshold: freeDeliveryThreshold,
+      taxBreakdown: {
+        cgst: cgst,
+        sgst: sgst,
+        igst: 0 // For intra-state orders
+      }
+    };
+
+    // Prepare customer information
+    const customerInfo = {
+      user_id: userId,
+      firstName: normalizedAddress.firstName,
+      lastName: normalizedAddress.lastName,
+      fullName: `${normalizedAddress.firstName} ${normalizedAddress.lastName}`,
+      email: normalizedAddress.email,
+      phone: normalizedAddress.phoneNumber,
+      isGuest: !userId || userId === 'guest',
+      guestSessionId: !userId ? `guest_session_${Date.now()}` : null
+    };
+
+    // Save Order in Database with comprehensive information following the specification
     const newOrder = new Order({
       user: userId,
       items: itemIds,
@@ -326,6 +522,75 @@ exports.createOrder = async (req, res) => {
       item_quantities: itemQuantities,
       shipping_status: "PENDING", // Initialize shipping status
       auto_assigned: false, // Will be set to true when auto-processed
+      
+      // 🆕 COMPREHENSIVE ORDER DATA - Following complete specification
+      customer: customerInfo,
+      orderSummary: orderSummary,
+      
+      // Payment Details (will be completed during payment verification)
+      paymentDetails: {
+        razorpayOrderId: order.id,
+        paymentStatus: 'pending',
+        currency: "INR",
+        receipt: order.receipt
+      },
+      
+      // Order Metadata
+      orderMetadata: orderMetadata,
+      
+      // Shiprocket Data (prepared for automatic processing)
+      shiprocketData: {
+        orderDetails: {
+          order_id: orderMetadata.orderId,
+          order_date: new Date().toISOString().replace('Z', '+00:00'),
+          channel_id: "custom",
+          billing_customer_name: normalizedAddress.firstName,
+          billing_last_name: normalizedAddress.lastName,
+          billing_address: normalizedAddress.address + (normalizedAddress.apartment ? ', ' + normalizedAddress.apartment : ''),
+          billing_address_2: normalizedAddress.landmark || '',
+          billing_city: normalizedAddress.city,
+          billing_pincode: normalizedAddress.pinCode,
+          billing_state: normalizedAddress.state,
+          billing_country: normalizedAddress.country || 'India',
+          billing_email: normalizedAddress.email,
+          billing_phone: normalizedAddress.phoneNumber.replace(/^\+91/, ''),
+          shipping_is_billing: true,
+          order_items: validatedCart.map(item => ({
+            name: item.itemName,
+            sku: item.sku,
+            units: item.quantity,
+            selling_price: Math.round(item.price),
+            discount: Math.round(item.savings),
+            tax: Math.round(item.price * 0.18), // 18% GST
+            hsn: "61091000" // Default HSN for apparel
+          })),
+          payment_method: "Prepaid",
+          shipping_charges: shippingCharges,
+          giftwrap_charges: 0,
+          transaction_charges: Math.round(finalAmount * 0.025), // Approx 2.5% transaction charge
+          total_discount: Math.round(cartCalculation.totalSavings),
+          sub_total: Math.round(finalAmount),
+          length: 30, // Default package dimensions
+          breadth: 25,
+          height: 10,
+          weight: Math.max(validatedCart.length * 0.2, 0.5) // Estimate 200g per item, minimum 500g
+        }
+      },
+      
+      // 🆕 ENHANCED CART CALCULATION SUMMARY
+      cart_calculation: {
+        subtotal: cartCalculation.subtotal,
+        total_savings: cartCalculation.totalSavings,
+        average_discount: cartCalculation.averageDiscount,
+        tax_amount: cartCalculation.taxAmount,
+        shipping_fee: cartCalculation.shippingFee,
+        discount_amount: cartCalculation.discountAmount,
+        final_total: cartCalculation.total,
+        item_count: cartCalculation.itemCalculations.length,
+        total_quantity: cartCalculation.itemCalculations.reduce((sum, item) => sum + item.quantity, 0),
+        has_sale_items: cartCalculation.itemCalculations.some(item => item.priceType === 'sale'),
+        calculation_timestamp: new Date()
+      }
     });
 
     await newOrder.save();
@@ -508,7 +773,70 @@ exports.verifyPayment = async (req, res) => {
 
     console.log("✅ Payment signature verified successfully");
 
-    // Update Order Payment Status
+    // Find order first to debug amounts
+    console.log("🔍 Finding order for debugging amounts...");
+    const existingOrder = await Order.findOne({ razorpay_order_id }).populate("items").populate("user");
+    
+    if (!existingOrder) {
+      return res.status(404).json({ success: false, message: "Order not found" });
+    }
+
+    // 🐛 DEBUG: Log the original order amounts
+    console.log("💰 ORDER AMOUNT DEBUG - Original order data:", {
+      orderId: existingOrder._id,
+      razorpay_order_id: existingOrder.razorpay_order_id,
+      total_price: existingOrder.total_price,
+      total_amount: existingOrder.total_amount,
+      amount: existingOrder.amount,
+      items_count: existingOrder.item_quantities?.length || 0,
+      item_quantities: existingOrder.item_quantities?.map(item => ({
+        item_id: item.item_id,
+        quantity: item.quantity,
+        price: item.price,
+        sku: item.sku
+      })),
+      cart: existingOrder.cart?.map(item => ({
+        name: item.name,
+        price: item.price,
+        quantity: item.quantity
+      }))
+    });
+
+    // Calculate expected total from item quantities
+    let calculatedTotal = 0;
+    if (existingOrder.item_quantities && existingOrder.item_quantities.length > 0) {
+      calculatedTotal = existingOrder.item_quantities.reduce((sum, item) => {
+        const itemPrice = item.price || 0;
+        const itemQuantity = item.quantity || 0;
+        console.log(`📦 Item calculation: ${itemPrice} x ${itemQuantity} = ${itemPrice * itemQuantity}`);
+        return sum + (itemPrice * itemQuantity);
+      }, 0);
+    }
+
+    console.log("🧮 CALCULATED TOTAL from item_quantities:", calculatedTotal);
+
+    // 🆕 COMPLETE PAYMENT VERIFICATION - Update comprehensive order data
+    // Get payment details from Razorpay API for complete information
+    let paymentInfo = {};
+    try {
+      const payment = await razorpay.payments.fetch(razorpay_payment_id);
+      paymentInfo = {
+        method: payment.method || 'unknown',
+        bank: payment.bank || null,
+        wallet: payment.wallet || null,
+        vpa: payment.vpa || null,
+        card_id: payment.card_id || null,
+        amount: payment.amount / 100, // Convert from paise to rupees
+        fee: payment.fee / 100 || 0,
+        tax: payment.tax / 100 || 0,
+        status: payment.status
+      };
+      console.log("💳 Payment details fetched from Razorpay:", paymentInfo);
+    } catch (error) {
+      console.warn("⚠️ Could not fetch payment details from Razorpay:", error.message);
+    }
+
+    // Update Order Payment Status with Enhanced Details for Admin Panel
     let order = await Order.findOneAndUpdate(
       { razorpay_order_id },
       {
@@ -517,7 +845,36 @@ exports.verifyPayment = async (req, res) => {
           razorpay_payment_id,
           razorpay_signature,
           shipping_status: "PENDING", // Add shipping status tracking
-          payment_verified_at: new Date()
+          payment_verified_at: new Date(),
+          
+          // 🆕 COMPLETE PAYMENT DETAILS UPDATE
+          "paymentDetails.razorpayPaymentId": razorpay_payment_id,
+          "paymentDetails.razorpaySignature": razorpay_signature,
+          "paymentDetails.paymentMethod": paymentInfo.method || "card",
+          "paymentDetails.paymentStatus": "captured",
+          "paymentDetails.amountPaid": paymentInfo.amount || existingOrder.total_price,
+          "paymentDetails.paymentDate": new Date(),
+          "paymentDetails.gatewayFee": paymentInfo.fee || 0,
+          "paymentDetails.netAmount": (paymentInfo.amount || existingOrder.total_price) - (paymentInfo.fee || 0),
+          "paymentDetails.bankReference": razorpay_payment_id,
+          "paymentDetails.receipt": existingOrder.razorpay_order_id,
+          
+          // Update order metadata
+          "orderMetadata.orderStatus": "confirmed",
+          "orderMetadata.paymentStatus": "paid",
+          "orderMetadata.confirmedAt": new Date(),
+          
+          // Enhanced payment method detection
+          payment_method: paymentInfo.method || "Online", // Default for Razorpay payments
+          
+          // Enhanced order status tracking
+          order_status: "confirmed", // Set to confirmed after successful payment
+          
+          // Additional fields for admin panel display
+          currency: "INR",
+          
+          // Ensure address email is captured for admin panel
+          "address.email": existingOrder?.address?.email || existingOrder?.user?.email || "customer@yoraa.in"
         },
       },
       { new: true }
@@ -584,22 +941,70 @@ exports.verifyPayment = async (req, res) => {
       }
     }
 
-    // 🚀 IMMEDIATE RESPONSE - Payment verified successfully (1-2 seconds)
-    res.json({
+    // � DEBUG: Log the final order data being sent to frontend
+    console.log("📤 PAYMENT VERIFICATION RESPONSE DEBUG:", {
+      orderId: order._id,
+      razorpay_order_id: order.razorpay_order_id,
+      razorpay_payment_id: order.razorpay_payment_id,
+      total_price: order.total_price,
+      total_amount: order.total_amount,
+      amount: order.amount,
+      payment_status: order.payment_status,
+      items_count: order.items?.length || 0,
+      item_quantities_count: order.item_quantities?.length || 0,
+      address_exists: !!order.address,
+      customer_email: order.address?.email,
+      customer_name: `${order.address?.firstName} ${order.address?.lastName}`
+    });
+
+    // �🚀 IMMEDIATE RESPONSE - Payment verified successfully (1-2 seconds)
+    const responseData = {
       success: true,
       message: "Payment verified successfully! Shipping processing in background.",
+      orderId: order._id, // Add orderId at root level for frontend compatibility
       order: {
         _id: order._id,
+        order_number: order.order_number || `ORD-${order._id.toString().slice(-8)}`,
         razorpay_order_id: order.razorpay_order_id,
         razorpay_payment_id: order.razorpay_payment_id,
+        totalAmount: order.total_price, // Add totalAmount field for frontend compatibility
         total_price: order.total_price,
+        subtotal: order.subtotal || order.total_price, // Add subtotal for frontend
+        shippingCharges: order.shipping_charges || 0, // Add shipping charges
+        taxAmount: order.tax_amount || 0, // Add tax amount
+        currency: "INR",
         payment_status: order.payment_status,
         shipping_status: "PENDING",
+        order_status: order.order_status,
         created_at: order.created_at || new Date(),
-        items: order.items,
-        address: order.address
+        items: order.items?.map(item => ({
+          id: item._id,
+          name: item.name,
+          price: item.price,
+          image: item.image || item.imageUrl,
+          description: item.description
+        })) || [],
+        item_quantities: order.item_quantities?.map(item => ({
+          item_id: item.item_id,
+          quantity: item.quantity,
+          price: item.price,
+          sku: item.sku,
+          size: item.size
+        })) || [],
+        address: order.address,
+        payment: {
+          razorpay_order_id: order.razorpay_order_id,
+          razorpay_payment_id: order.razorpay_payment_id,
+          amount_paid: order.total_price,
+          payment_status: order.payment_status,
+          payment_method: "Online"
+        }
       }
-    });
+    };
+
+    console.log("📤 FINAL RESPONSE TO FRONTEND:", JSON.stringify(responseData, null, 2));
+
+    res.json(responseData);
 
     // � AUTOMATIC SHIPROCKET ORDER CREATION
     // Process shipping ASYNCHRONOUSLY after successful payment verification
@@ -690,17 +1095,25 @@ async function processShippingAsync(orderId) {
     const maxBreadth = Math.max(...order.items.map((item) => item.breadth ?? 0.5), 0.5);
     const maxHeight = Math.max(...order.items.map((item) => item.height ?? 0.5), 0.5);
 
-    // Create Order in Shiprocket
-    console.log(`📦 Creating Shiprocket order for ${orderId}...`);
-    const shiprocketResponse = await fetch(`${SHIPROCKET_API_BASE}/orders/create/adhoc`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
+    // 🆕 ENHANCED SHIPROCKET ORDER CREATION - Using comprehensive order data
+    console.log(`📦 Creating enhanced Shiprocket order for ${orderId}...`);
+    
+    // Use the comprehensive shiprocket data structure if available
+    let shiprocketOrderData;
+    if (order.shiprocketData && order.shiprocketData.orderDetails) {
+      // Use pre-populated Shiprocket data structure
+      shiprocketOrderData = {
+        ...order.shiprocketData.orderDetails,
+        order_id: order.orderMetadata?.orderId || orderId,
+        order_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
+        pickup_location: "warehouse"
+      };
+      console.log(`✅ Using pre-populated Shiprocket data structure`);
+    } else {
+      // Fallback to creating structure from order data
+      shiprocketOrderData = {
         order_id: orderId,
-        order_date: new Date().toISOString(),
+        order_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
         pickup_location: "warehouse",
         billing_customer_name: order.address.firstName || "Guest",
         billing_last_name: order.address.lastName || "N/A",
@@ -710,10 +1123,10 @@ async function processShippingAsync(orderId) {
         billing_state: order.address.state,
         billing_country: order.address.country || "India",
         billing_email: order.address.email || order.user?.email || "customer@example.com",
-        billing_phone: order.address.phoneNumber || order.user?.phNo || "9999999999",
+        billing_phone: (order.address.phoneNumber || order.user?.phNo || "9999999999").replace(/^\+91/, ''),
         shipping_is_billing: true,
         payment_method: "Prepaid",
-        sub_total: order.total_price,
+        sub_total: Math.round(order.total_price),
         length: maxLength,
         breadth: maxBreadth,
         height: maxHeight,
@@ -724,10 +1137,25 @@ async function processShippingAsync(orderId) {
             name: item ? (item.productName || item.name) : "Unknown Item",
             sku: entry.sku,
             units: entry.quantity,
-            selling_price: item ? (item.salePrice || item.price || 0) : 0,
+            selling_price: Math.round(entry.price || (item ? (item.salePrice || item.price || 0) : 0)),
+            discount: Math.round(entry.savings || 0),
+            tax: Math.round((entry.price || 0) * 0.18), // 18% GST
+            hsn: "61091000" // Default HSN for apparel
           };
         }),
-      }),
+      };
+      console.log(`⚠️ Using fallback Shiprocket data structure`);
+    }
+
+    console.log(`📋 Shiprocket order data:`, JSON.stringify(shiprocketOrderData, null, 2));
+
+    const shiprocketResponse = await fetch(`${SHIPROCKET_API_BASE}/orders/create/adhoc`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(shiprocketOrderData),
     });
 
     const shiprocketData = await shiprocketResponse.json();

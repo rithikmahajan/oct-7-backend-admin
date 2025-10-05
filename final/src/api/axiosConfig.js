@@ -19,7 +19,8 @@ API.interceptors.request.use(
   (config) => {
     console.log(`🚀 API Request: ${config.method?.toUpperCase()} ${config.baseURL}${config.url}`);
     
-    const token = localStorage.getItem('authToken');
+    // Try multiple token locations for compatibility
+    const token = localStorage.getItem('authToken') || localStorage.getItem('adminToken');
     if (token && token !== 'null' && token !== 'undefined') {
       config.headers.Authorization = `Bearer ${token}`;
     }

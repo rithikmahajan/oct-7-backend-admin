@@ -25,6 +25,48 @@ const orderSchema = new mongoose.Schema({
       required: true,
       min: 1,
     },
+    size: {
+      type: String,
+    },
+    price: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    
+    // 🆕 ENHANCED PRICING FIELDS
+    original_price: {
+      type: Number,
+      min: 0,
+    },
+    sale_price: {
+      type: Number,
+      min: 0,
+    },
+    price_type: {
+      type: String,
+      enum: ['regular', 'sale'],
+    },
+    is_on_sale: {
+      type: Boolean,
+      default: false,
+    },
+    savings: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    discount_percentage: {
+      type: Number,
+      min: 0,
+      max: 100,
+      default: 0,
+    },
+    frontend_price: {
+      type: Number,
+      min: 0,
+    },
+    
     desiredSize: {
       type: String,
     },
@@ -186,6 +228,195 @@ const orderSchema = new mongoose.Schema({
     default: 0,
     min: 0,
   },
+  
+  // 🆕 ENHANCED CART CALCULATION SUMMARY
+  cart_calculation: {
+    subtotal: {
+      type: Number,
+      min: 0,
+    },
+    total_savings: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    average_discount: {
+      type: Number,
+      min: 0,
+      max: 100,
+      default: 0,
+    },
+    tax_amount: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    shipping_fee: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    discount_amount: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    final_total: {
+      type: Number,
+      min: 0,
+    },
+    item_count: {
+      type: Number,
+      min: 0,
+    },
+    total_quantity: {
+      type: Number,
+      min: 0,
+    },
+    has_sale_items: {
+      type: Boolean,
+      default: false,
+    },
+    calculation_timestamp: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  
+  // 🆕 COMPREHENSIVE ORDER DATA STRUCTURE - Following complete specification
+  
+  // Customer Information
+  customer: {
+    user_id: String,
+    firstName: String,
+    lastName: String,
+    fullName: String,
+    email: String,
+    phone: String,
+    isGuest: { type: Boolean, default: false },
+    guestSessionId: String,
+    registrationDate: Date,
+    totalOrders: { type: Number, default: 0 }
+  },
+  
+  // Order Summary & Pricing (complete breakdown)
+  orderSummary: {
+    subtotal: { type: Number, min: 0 },
+    shippingCharges: { type: Number, min: 0, default: 0 },
+    taxAmount: { type: Number, min: 0, default: 0 },
+    discountAmount: { type: Number, min: 0, default: 0 },
+    couponCode: String,
+    couponDiscount: { type: Number, min: 0, default: 0 },
+    totalAmount: { type: Number, min: 0 },
+    currency: { type: String, default: "INR" },
+    freeDeliveryApplied: { type: Boolean, default: false },
+    shippingThreshold: { type: Number, default: 500 },
+    taxBreakdown: {
+      cgst: { type: Number, min: 0, default: 0 },
+      sgst: { type: Number, min: 0, default: 0 },
+      igst: { type: Number, min: 0, default: 0 }
+    }
+  },
+  
+  // Payment Information (comprehensive)
+  paymentDetails: {
+    razorpayOrderId: String,
+    razorpayPaymentId: String,
+    razorpaySignature: String,
+    paymentMethod: String, // card/netbanking/upi/wallet
+    paymentStatus: { type: String, enum: ['pending', 'captured', 'failed'], default: 'pending' },
+    amountPaid: Number,
+    currency: { type: String, default: "INR" },
+    paymentDate: Date,
+    gatewayFee: { type: Number, default: 0 },
+    netAmount: Number,
+    cardDetails: {
+      last4: String,
+      network: String, // Visa/Mastercard/Rupay
+      type: String, // credit/debit
+      issuer: String // Bank name
+    },
+    bankReference: String,
+    receipt: String
+  },
+  
+  // Order Metadata & Tracking
+  orderMetadata: {
+    orderId: String, // Internal order ID (ORD-2024-001234)
+    orderNumber: String, // Customer-facing order number (YRA001234)
+    orderStatus: { 
+      type: String, 
+      enum: ['pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled'],
+      default: 'pending'
+    },
+    paymentStatus: { 
+      type: String, 
+      enum: ['pending', 'paid', 'failed', 'refunded'],
+      default: 'pending'
+    },
+    fulfillmentStatus: { 
+      type: String, 
+      enum: ['pending', 'processing', 'shipped', 'delivered'],
+      default: 'pending'
+    },
+    source: String, // mobile_app_ios/mobile_app_android/web_app
+    deviceInfo: {
+      platform: String,
+      version: String,
+      deviceModel: String,
+      appVersion: String,
+      userAgent: String
+    },
+    orderNotes: String,
+    internalNotes: String,
+    tags: [String],
+    priority: { type: String, enum: ['normal', 'high', 'urgent'], default: 'normal' },
+    estimatedDelivery: String,
+    confirmedAt: Date,
+    userId: String,
+    sessionId: String,
+    ipAddress: String
+  },
+  
+  // Shiprocket Integration Data (complete structure)
+  shiprocketData: {
+    orderDetails: {
+      order_id: String,
+      order_date: String,
+      channel_id: { type: String, default: "custom" },
+      billing_customer_name: String,
+      billing_last_name: String,
+      billing_address: String,
+      billing_address_2: String,
+      billing_city: String,
+      billing_pincode: String,
+      billing_state: String,
+      billing_country: String,
+      billing_email: String,
+      billing_phone: String,
+      shipping_is_billing: { type: Boolean, default: true },
+      order_items: [{
+        name: String,
+        sku: String,
+        units: Number,
+        selling_price: Number,
+        discount: Number,
+        tax: Number,
+        hsn: String
+      }],
+      payment_method: { type: String, default: "Prepaid" },
+      shipping_charges: { type: Number, default: 0 },
+      giftwrap_charges: { type: Number, default: 0 },
+      transaction_charges: { type: Number, default: 0 },
+      total_discount: { type: Number, default: 0 },
+      sub_total: Number,
+      length: Number,
+      breadth: Number,
+      height: Number,
+      weight: Number
+    }
+  },
+  
   created_at: {
     type: Date,
     default: Date.now,

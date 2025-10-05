@@ -312,6 +312,9 @@ const AuthFlow = () => {
       if (loginUser.fulfilled.match(result)) {
         console.log('✅ Password login successful:', result.payload);
         
+        // Immediately restore auth from storage to sync Redux state
+        dispatch(restoreAuthFromStorage());
+        
         if (result.payload.user && result.payload.user.isAdmin === true) {
           console.log('✅ Admin privileges confirmed');
           setSuccessPopup(true);

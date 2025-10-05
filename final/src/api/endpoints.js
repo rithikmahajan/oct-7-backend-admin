@@ -303,6 +303,10 @@ export const adminOrderAPI = {
   getOrderById: (orderId) => API.get(`/admin/orders/${orderId}`),
   getOrderStatistics: () => API.get('/admin/orders/statistics'),
   
+  // Enhanced order management endpoints
+  getAllOrdersEnhanced: (params = {}) => API.get('/admin/orders/enhanced', { params }),
+  getOrderByIdEnhanced: (orderId) => API.get(`/admin/orders/${orderId}/enhanced`),
+  
   // Order status management
   updateOrderStatus: (orderId, data) => API.put(`/admin/orders/${orderId}/status`, data),
   acceptOrder: (orderId, data) => API.put(`/admin/orders/${orderId}/accept`, data),
@@ -326,10 +330,33 @@ export const adminOrderAPI = {
   // Bulk operations
   bulkUpdateOrders: (data) => API.put('/admin/orders/bulk', data),
   
-  // Shiprocket integration
+  // Shiprocket integration - Complete API coverage
+  createShiprocketOrder: (orderId, data) => API.post(`/admin/orders/${orderId}/create-shiprocket-order`, data),
   createShipment: (orderId, data) => API.post(`/admin/orders/${orderId}/shipment`, data),
-  trackShipment: (orderId) => API.get(`/admin/orders/${orderId}/tracking`),
-  cancelShipment: (orderId) => API.delete(`/admin/orders/${orderId}/shipment`),
+  trackShipment: (orderId) => API.get(`/admin/orders/${orderId}/track`),
+  generateAWB: (orderId, data) => API.post(`/admin/orders/${orderId}/awb`, data),
+  getShippingLabel: (orderId) => API.get(`/admin/orders/${orderId}/label`),
+  getAvailableCouriers: (orderId) => API.get(`/admin/orders/${orderId}/couriers`),
+  getShippingRates: (orderId) => API.get(`/admin/orders/${orderId}/rates`),
+  getPickupLocations: () => API.get('/admin/pickup-locations'),
+  assignCourier: (orderId, data) => API.post(`/admin/orders/${orderId}/assign-courier`, data),
+  cancelShipment: (orderId) => API.post(`/admin/orders/${orderId}/cancel-shipment`),
+  bulkCreateShipments: (orderIds) => API.post('/admin/orders/bulk-create-shipments', { orderIds }),
+  
+  // Enhanced Shiprocket features
+  refreshTracking: (orderId) => API.post(`/admin/orders/${orderId}/refresh-tracking`),
+  schedulePickup: (orderId, data) => API.post(`/admin/orders/${orderId}/schedule-pickup`, data),
+  getShiprocketOrderDetails: (orderId) => API.get(`/admin/orders/${orderId}/shiprocket-details`),
+  getRealTimeUpdates: () => API.get('/admin/orders/real-time-updates'),
+  
+  // Shiprocket authentication and wallet
+  testShiprocketConnection: () => API.get('/admin/shiprocket/test-connection'),
+  getShiprocketWalletBalance: () => API.get('/admin/shiprocket/wallet-balance'),
+  
+  // Bulk operations
+  bulkGenerateAWB: (orderIds) => API.post('/admin/orders/bulk-generate-awb', { orderIds }),
+  bulkPrintLabels: (orderIds) => API.post('/admin/orders/bulk-print-labels', { orderIds }),
+  bulkSchedulePickup: (orderIds, data) => API.post('/admin/orders/bulk-schedule-pickup', { orderIds, ...data }),
 };
 
 // Address API endpoints

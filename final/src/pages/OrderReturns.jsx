@@ -45,6 +45,46 @@ import {
 
 /**
  * Advanced Order Returns Component with Enhanced Features and Real-time Updates
+ * 
+ * 🚀 SHIPROCKET INTEGRATION FEATURES:
+ * ==========================================
+ * 
+ * This component is designed to work with the comprehensive Shiprocket integration
+ * documented in the provided Shiprocket implementation guide. Key features include:
+ * 
+ * 1. RETURN SHIPMENT CREATION:
+ *    - Automatically create return shipments through Shiprocket API
+ *    - Support for reverse logistics with courier partner selection
+ *    - Return pickup scheduling and AWB generation
+ * 
+ * 2. REAL-TIME RETURN TRACKING:
+ *    - Live tracking updates for return shipments
+ *    - Integration with Shiprocket webhook system
+ *    - Automatic status updates (Pickup Scheduled → In Transit → Delivered)
+ * 
+ * 3. ENHANCED ADMIN CONTROLS:
+ *    - Approve/reject return requests with Shiprocket integration
+ *    - Generate return shipping labels automatically
+ *    - Bulk operations for multiple return orders
+ * 
+ * 4. API ENDPOINTS INTEGRATION:
+ *    - POST /api/admin/orders/:id/return - Create return shipment
+ *    - GET /api/admin/orders/:id/return-tracking - Track return status
+ *    - PUT /api/admin/orders/:id/return-status - Update return status
+ *    - POST /api/admin/returns/bulk-action - Bulk return operations
+ * 
+ * 5. WORKFLOW AUTOMATION:
+ *    - Automatic refund processing upon return delivery
+ *    - Customer notification system integration
+ *    - Inventory management updates
+ * 
+ * For complete implementation details, refer to:
+ * - SHIPROCKET_API_ENDPOINTS_DOCUMENTATION.md
+ * - SHIPROCKET_IMPLEMENTATION_DOCUMENTATION.md
+ * - ENHANCED_COURIER_SELECTION_COMPLETE.md
+ * 
+ * Usage: This component should be integrated with the adminOrderAPI endpoints
+ * for seamless Shiprocket workflow management.
  */
 const OrderReturns = ({ onBack }) => {
   const navigate = useNavigate();

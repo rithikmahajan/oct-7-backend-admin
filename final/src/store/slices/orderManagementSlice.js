@@ -439,10 +439,18 @@ const orderManagementSlice = createSlice({
         state.error.orders = null;
       })
       .addCase(fetchAllOrders.fulfilled, (state, action) => {
+        console.log('🔍 fetchAllOrders.fulfilled - Full payload:', action.payload);
+        console.log('🔍 fetchAllOrders.fulfilled - Payload keys:', Object.keys(action.payload));
+        console.log('🔍 fetchAllOrders.fulfilled - Data array:', action.payload.data);
+        console.log('🔍 fetchAllOrders.fulfilled - Orders array:', action.payload.orders);
+        
         state.loading.orders = false;
-        state.orders = action.payload.orders || [];
+        // Fix: Use data instead of orders since backend returns { success: true, data: [...] }
+        state.orders = action.payload.data || action.payload.orders || [];
         state.pagination = action.payload.pagination || state.pagination;
         state.lastUpdated = new Date().toISOString();
+        
+        console.log('🔍 State updated - Orders count:', state.orders.length);
       })
       .addCase(fetchAllOrders.rejected, (state, action) => {
         state.loading.orders = false;

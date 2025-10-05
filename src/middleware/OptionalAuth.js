@@ -3,6 +3,12 @@ const jwt = require('jsonwebtoken');
 
 // Optional middleware to verify JWT token - allows unauthenticated users
 exports.optionalVerifyToken = async (req, res, next) => {
+    console.log("🔍 OPTIONAL AUTH MIDDLEWARE - Request received:", {
+        method: req.method,
+        url: req.url,
+        hasAuthHeader: !!req.headers.authorization
+    });
+    
     try {
         // Extract the token from Authorization header
         const authHeader = req.headers.authorization;

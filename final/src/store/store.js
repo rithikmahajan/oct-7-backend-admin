@@ -113,3 +113,12 @@ export const getAppDispatch = () => store.dispatch;
 
 // Export store as default
 export default store;
+
+// Expose store to window for debugging (development only)
+if (import.meta.env.MODE === 'development') {
+  window.__REDUX_STORE__ = store;
+  window.__RESTORE_AUTH__ = () => {
+    console.log('🔄 Manually triggering auth restoration...');
+    store.dispatch({ type: 'auth/restoreAuthFromStorage' });
+  };
+}

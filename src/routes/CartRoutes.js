@@ -1,6 +1,8 @@
 // Import required dependencies
 const express = require("express"); // Express framework for routing
+console.log("🚛 CART ROUTES FILE LOADING - CartRoutes.js is being loaded");
 const cartController = require("../controllers/cartController/CartController"); // Controller for cart-related logic
+console.log("🎯 CART CONTROLLER LOADED - CartController imported successfully");
 const cartRoutes = express.Router(); // Initialize an Express router instance
 const { verifyToken } = require("../middleware/VerifyToken"); // Middleware to verify JWT tokens
 const { optionalVerifyToken } = require("../middleware/OptionalAuth"); // Optional auth for guest users
@@ -34,7 +36,13 @@ cartRoutes
 
   // POST /api/cart/transfer
   // Transfers guest cart to authenticated user after login/signup
-  .post("/transfer", verifyToken, cartController.transferGuestCart);
+  .post("/transfer", verifyToken, cartController.transferGuestCart)
+
+  // Test endpoint to debug cart route issues
+  .get("/test", (req, res) => {
+    console.log("🧪 TEST CART ENDPOINT HIT - Routes are working!");
+    res.json({ success: true, message: "Cart routes are working", timestamp: new Date().toISOString() });
+  });
 
 // Export the router for use in the main Express app
 module.exports = cartRoutes;

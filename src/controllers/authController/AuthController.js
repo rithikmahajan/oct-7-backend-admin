@@ -985,17 +985,39 @@ exports.loginFirebase = async (req, res) => {
     }
 };
 
-// Logout function
+// Logout function - Enhanced version with better error handling
 exports.logout = async (req, res) => {
     try {
+        // Log the logout attempt with user context if available
+        const userInfo = req.user ? `User ID: ${req.user._id}, Email: ${req.user.email}` : 'Unauthenticated user';
+        console.log(`🚪 Logout request received from: ${userInfo}`);
+        
         // In a stateless JWT system, logout is mainly handled on the client side
-        // But we can perform cleanup tasks here if needed
+        // Server-side cleanup can be added here if needed
         
-        console.log("User logged out successfully");
+        // Optional: Add token to blacklist for production security
+        // const token = req.headers.authorization?.replace('Bearer ', '');
+        // if (token) {
+        //     console.log('Token blacklisting not implemented - using stateless logout');
+        //     // await TokenBlacklist.create({ token, expiresAt: new Date(Date.now() + 24*60*60*1000) });
+        // }
         
-        return res.status(200).json(ApiResponse(null, "Logout successful", true, 200));
+        console.log("✅ User logged out successfully");
+        
+        // Return response in format expected by frontend
+        return res.status(200).json({
+            success: true,
+            message: "User logged out successfully",
+            data: null,
+            statusCode: 200
+        });
     } catch (error) {
-        console.error("Error during logout:", error);
-        return res.status(500).json(ApiResponse(null, "Logout failed", false, 500));
+        console.error("❌ Error during logout:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Logout failed",
+            error: error.message,
+            statusCode: 500
+        });
     }
 };

@@ -10,8 +10,20 @@ export const loginUser = createAsyncThunk(
       const result = await apiCall(authAPI.login, credentials);
       if (result.success) {
         // Store token in localStorage
+        console.log('🔐 loginUser - Storing tokens and user data');
+        console.log('🔐 loginUser - User data:', { ...result.data.user, password: '[HIDDEN]' });
+        
         localStorage.setItem('authToken', result.data.token);
+        
+        // For admin users, also store as adminToken for compatibility
+        if (result.data.user && result.data.user.isAdmin) {
+          console.log('👑 loginUser - Admin user detected, storing admin tokens');
+          localStorage.setItem('adminToken', result.data.token);
+          localStorage.setItem('token', result.data.token); // fallback
+        }
+        
         localStorage.setItem('userData', JSON.stringify(result.data.user));
+        console.log('✅ loginUser - All data stored successfully');
         return result.data;
       } else {
         return rejectWithValue(result.message);
@@ -43,8 +55,10 @@ export const logoutUser = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       await apiCall(authAPI.logout);
-      // Clear localStorage
+      // Clear localStorage - all token variants
       localStorage.removeItem('authToken');
+      localStorage.removeItem('adminToken');
+      localStorage.removeItem('token');
       localStorage.removeItem('userData');
       localStorage.removeItem('cartData');
       localStorage.removeItem('wishlistData');
@@ -138,6 +152,13 @@ export const loginWithOTP = createAsyncThunk(
       if (result.success) {
         // Store token and user data
         localStorage.setItem('authToken', result.data.token);
+        
+        // For admin users, also store as adminToken for compatibility
+        if (result.data.user && result.data.user.isAdmin) {
+          localStorage.setItem('adminToken', result.data.token);
+          localStorage.setItem('token', result.data.token); // fallback
+        }
+        
         localStorage.setItem('userData', JSON.stringify(result.data.user));
         return result.data;
       } else {
@@ -206,19 +227,47 @@ const authSlice = createSlice({
       }
     },
     restoreAuthFromStorage: (state) => {
-      const token = localStorage.getItem('authToken');
+      console.log('🔍 restoreAuthFromStorage called');
+      
+      // Check for tokens in priority order: adminToken, authToken, token
+      const adminToken = localStorage.getItem('adminToken');
+      const authToken = localStorage.getItem('authToken');
+      const tokenFallback = localStorage.getItem('token');
       const userData = localStorage.getItem('userData');
+      
+      console.log('🔍 Available tokens:', { adminToken: !!adminToken, authToken: !!authToken, tokenFallback: !!tokenFallback });
+      console.log('🔍 userData exists:', !!userData);
+      
+      const token = adminToken || authToken || tokenFallback;
       
       if (token && userData) {
         try {
+          const parsedUser = JSON.parse(userData);
+          console.log('🔍 Parsed user:', { ...parsedUser, password: '[HIDDEN]' });
+          
           state.token = token;
-          state.user = JSON.parse(userData);
+          state.user = parsedUser;
           state.isAuthenticated = true;
+          
+          console.log('✅ Auth restored successfully');
+          
+          // Ensure admin users have all required tokens
+          if (parsedUser.isAdmin) {
+            console.log('👑 Admin user detected, setting all token variants');
+            localStorage.setItem('adminToken', token);
+            localStorage.setItem('token', token);
+            localStorage.setItem('authToken', token);
+          }
         } catch (error) {
+          console.error('❌ Error parsing userData:', error);
           // If parsing fails, clear invalid data
           localStorage.removeItem('authToken');
+          localStorage.removeItem('adminToken');
+          localStorage.removeItem('token');
           localStorage.removeItem('userData');
         }
+      } else {
+        console.log('❌ No token or userData found, user not authenticated');
       }
     },
   },

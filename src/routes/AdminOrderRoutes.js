@@ -29,10 +29,22 @@ const {
   adminGetExchangeStats,
 
   // Shiprocket Integration
+  createShiprocketOrder,
   generateAWB,
   trackShipmentByOrderId,
   createShipment,
-  getShippingLabel
+  getShippingLabel,
+  getAvailableCouriers,
+  getShippingRates,
+  getPickupLocations,
+  cancelShipment,
+  assignCourierToOrder,
+  bulkCreateShipments,
+  getShiprocketWalletBalance,
+  
+  // Admin Dispatch Management - New
+  adminDispatchOrder,
+  adminGetDispatchOptions
 } = require("../controllers/paymentController/OrderController");
 
 const { verifyToken } = require("../middleware/VerifyToken");
@@ -119,7 +131,18 @@ router.put("/orders/:orderId/cancel", verifyToken, adminCancelOrder);
 // POST /api/admin/orders/bulk-update - Bulk update orders
 router.post("/orders/bulk-update", verifyToken, adminBulkUpdateOrders);
 
+// ===== ADMIN DISPATCH MANAGEMENT ROUTES - NEW =====
+
+// POST /api/admin/orders/:orderId/dispatch - Dispatch order
+router.post("/orders/:orderId/dispatch", verifyToken, adminDispatchOrder);
+
+// GET /api/admin/dispatch-options - Get dispatch options (courier partners)
+router.get("/dispatch-options", verifyToken, adminGetDispatchOptions);
+
 // ===== SHIPROCKET INTEGRATION ROUTES =====
+
+// POST /api/admin/orders/:orderId/create-shiprocket-order - Create Shiprocket order
+router.post("/orders/:orderId/create-shiprocket-order", verifyToken, createShiprocketOrder);
 
 // POST /api/admin/orders/:orderId/shipment - Create shipment
 router.post("/orders/:orderId/shipment", verifyToken, createShipment);
@@ -132,6 +155,27 @@ router.post("/orders/:orderId/awb", verifyToken, generateAWB);
 
 // GET /api/admin/orders/:orderId/label - Get shipping label
 router.get("/orders/:orderId/label", verifyToken, getShippingLabel);
+
+// GET /api/admin/orders/:orderId/couriers - Get available couriers
+router.get("/orders/:orderId/couriers", verifyToken, getAvailableCouriers);
+
+// GET /api/admin/orders/:orderId/rates - Get shipping rates
+router.get("/orders/:orderId/rates", verifyToken, getShippingRates);
+
+// GET /api/admin/pickup-locations - Get pickup locations
+router.get("/pickup-locations", verifyToken, getPickupLocations);
+
+// POST /api/admin/orders/:orderId/cancel-shipment - Cancel shipment
+router.post("/orders/:orderId/cancel-shipment", verifyToken, cancelShipment);
+
+// POST /api/admin/orders/:orderId/assign-courier - Assign specific courier
+router.post("/orders/:orderId/assign-courier", verifyToken, assignCourierToOrder);
+
+// POST /api/admin/orders/bulk-create-shipments - Bulk create shipments
+router.post("/orders/bulk-create-shipments", verifyToken, bulkCreateShipments);
+
+// GET /api/admin/shiprocket/wallet-balance - Get Shiprocket wallet balance
+router.get("/shiprocket/wallet-balance", verifyToken, getShiprocketWalletBalance);
 
 // ===== VENDOR MANAGEMENT ROUTES =====
 

@@ -225,6 +225,9 @@ exports.updateById = async (req, res) => {
 
 // ✅ Delete a specific cart item
 exports.deleteById = async (req, res) => {
+  console.log("🗑️ DELETE CART ITEM BY ID - Starting deletion");
+  console.log("🔍 Request details:", { itemId: req.params.id, userId: req.user?._id });
+
   try {
     const { id } = req.params;
 
@@ -232,13 +235,15 @@ exports.deleteById = async (req, res) => {
     const deleted = await Cart.findByIdAndDelete(id);
 
     if (!deleted) {
+      console.log(`❌ Cart item not found: ${id}`);
       return res.status(404).json(ApiResponse(null, "Cart item not found", false, 404));
     }
 
+    console.log(`✅ Cart item deleted successfully: ${id}`);
     res.status(200).json(ApiResponse(null, "Cart item removed successfully", true, 200));
   } catch (error) {
-    console.log(error);
-    res.status(500).json(ApiResponse(null, "Error deleting cart item", false, 500));
+    console.error("❌ DELETE BY ID ERROR:", error);
+    res.status(500).json(ApiResponse(null, "Error deleting individual cart item", false, 500));
   }
 };
 
@@ -259,6 +264,13 @@ exports.deleteByUserId = async (req, res) => {
 
 // ✅ Delete a cart item by itemId (supports both authenticated and guest users)
 exports.deleteByItemId = async (req, res) => {
+  console.log("🗑️ DELETE CART ITEM BY ITEM ID - Starting deletion");
+  console.log("🔍 Request details:", { 
+    itemId: req.params.itemId, 
+    sessionId: req.query.sessionId,
+    userId: req.user?._id 
+  });
+
   try {
     const { itemId } = req.params;
     const { sessionId } = req.query;
@@ -266,24 +278,33 @@ exports.deleteByItemId = async (req, res) => {
 
     if (isAuthenticated) {
       const userId = req.user._id;
+      console.log(`🗑️ Removing item ${itemId} from authenticated user cart: ${userId}`);
+      
       // Remove a specific item from the user's cart
       const deletedItem = await Cart.findOneAndDelete({ user: userId, item: itemId });
 
       if (!deletedItem) {
+        console.log(`❌ Cart item not found: ${itemId} for user: ${userId}`);
         return res.status(404).json(ApiResponse(null, "Cart item not found", false, 404));
       }
 
+      console.log(`✅ Cart item removed successfully: ${itemId}`);
       res.status(200).json(ApiResponse(null, "Cart item removed successfully", true, 200));
     } else if (sessionId) {
+      console.log(`🗑️ Removing item ${itemId} from guest cart session: ${sessionId}`);
+      
       // Remove a specific item from guest cart
       const deletedItem = await GuestCart.findOneAndDelete({ sessionId, item: itemId });
 
       if (!deletedItem) {
+        console.log(`❌ Guest cart item not found: ${itemId} for session: ${sessionId}`);
         return res.status(404).json(ApiResponse(null, "Guest cart item not found", false, 404));
       }
 
+      console.log(`✅ Guest cart item removed successfully: ${itemId}`);
       res.status(200).json(ApiResponse(null, "Guest cart item removed successfully", true, 200));
     } else {
+      console.log("❌ Delete by item ID failed: Missing authentication and sessionId");
       return res.status(400).json(ApiResponse(
         null, 
         "Either authentication or sessionId is required to remove cart items", 
@@ -292,8 +313,8 @@ exports.deleteByItemId = async (req, res) => {
       ));
     }
   } catch (error) {
-    console.log(error);
-    res.status(500).json(ApiResponse(null, "Error deleting cart item", false, 500));
+    console.error("❌ DELETE BY ITEM ID ERROR:", error);
+    res.status(500).json(ApiResponse(null, "Error removing specific cart item", false, 500));
   }
 };
 
@@ -338,20 +359,74 @@ exports.transferGuestCart = async (req, res) => {
 
 // ✅ Clear cart (supports both authenticated and guest users)
 exports.clearCart = async (req, res) => {
+  console.log("🛒 CART CLEAR REQUEST - Starting cart clear operation");
+  console.log("🔍 Request details:", {
+    method: req.method,
+    url: req.url,
+    query: req.query,
+    headers: {
+      authorization: req.headers.authorization ? "Bearer [PRESENT]" : "NOT_PRESENT",
+      contentType: req.headers['content-type']
+    }
+  });
+
   try {
     const { sessionId } = req.query;
     const isAuthenticated = req.user && req.user._id;
 
+    console.log("🔐 Authentication status:", {
+      isAuthenticated,
+      userId: isAuthenticated ? req.user._id : null,
+      sessionId: sessionId || null
+    });
+
     if (isAuthenticated) {
       const userId = req.user._id;
+      console.log(`🗑️ Clearing cart for authenticated user: ${userId}`);
+      
+      // Check existing cart items before deletion
+      const existingItems = await Cart.find({ user: userId });
+      console.log(`📊 Found ${existingItems.length} cart items to delete`);
+      
       // Remove all cart items associated with the user
-      await Cart.deleteMany({ user: userId });
-      res.status(200).json(ApiResponse(null, "Cart cleared successfully", true, 200));
+      const deleteResult = await Cart.deleteMany({ user: userId });
+      console.log(`✅ Deletion result:`, {
+        deletedCount: deleteResult.deletedCount,
+        acknowledged: deleteResult.acknowledged
+      });
+      
+      const responseData = {
+        itemsRemoved: deleteResult.deletedCount,
+        userId: userId
+      };
+      
+      console.log("✅ Cart cleared successfully for authenticated user");
+      res.status(200).json(ApiResponse(responseData, "Cart cleared successfully", true, 200));
+      
     } else if (sessionId) {
+      console.log(`🗑️ Clearing guest cart for session: ${sessionId}`);
+      
+      // Check existing guest cart items before deletion
+      const existingItems = await GuestCart.find({ sessionId });
+      console.log(`📊 Found ${existingItems.length} guest cart items to delete`);
+      
       // Remove all guest cart items associated with the session
-      await GuestCart.deleteMany({ sessionId });
-      res.status(200).json(ApiResponse(null, "Guest cart cleared successfully", true, 200));
+      const deleteResult = await GuestCart.deleteMany({ sessionId });
+      console.log(`✅ Guest deletion result:`, {
+        deletedCount: deleteResult.deletedCount,
+        acknowledged: deleteResult.acknowledged
+      });
+      
+      const responseData = {
+        itemsRemoved: deleteResult.deletedCount,
+        sessionId: sessionId
+      };
+      
+      console.log("✅ Guest cart cleared successfully");
+      res.status(200).json(ApiResponse(responseData, "Guest cart cleared successfully", true, 200));
+      
     } else {
+      console.log("❌ Cart clear failed: Missing authentication and sessionId");
       return res.status(400).json(ApiResponse(
         null, 
         "Either authentication or sessionId is required to clear cart", 
@@ -360,7 +435,29 @@ exports.clearCart = async (req, res) => {
       ));
     }
   } catch (error) {
-    console.log(error);
-    res.status(500).json(ApiResponse(null, "Error clearing cart", false, 500));
+    console.error("❌ CART CLEAR ERROR:", error);
+    console.error("❌ Error stack:", error.stack);
+    console.error("❌ Error details:", {
+      name: error.name,
+      message: error.message,
+      code: error.code
+    });
+    
+    // Determine error type and return appropriate response
+    let statusCode = 500;
+    let errorMessage = "Error clearing cart";
+    
+    if (error.name === 'CastError') {
+      statusCode = 400;
+      errorMessage = "Invalid user ID or session ID format";
+    } else if (error.name === 'ValidationError') {
+      statusCode = 400;
+      errorMessage = "Invalid request data";
+    } else if (error.code === 11000) {
+      statusCode = 409;
+      errorMessage = "Conflict in cart operation";
+    }
+    
+    res.status(statusCode).json(ApiResponse(null, errorMessage, false, statusCode));
   }
 };
