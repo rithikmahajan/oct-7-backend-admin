@@ -127,6 +127,10 @@ app.use("/api/address", addressRoutes); // User address management routes
 app.use("/api/razorpay", razorpayRoutes); // Payment processing routes using Razorpay
 app.use("/api/userProfile", userProfileRoutes); // User profile management routes
 
+// Contabo S3 public access configuration routes
+const ContaboRoutes = require("./src/routes/ContaboRoutes");
+app.use("/api/contabo", ContaboRoutes); // Contabo S3 configuration and testing
+
 // Test delivery configuration endpoint
 const testDeliveryRoutes = require("./src/routes/testDeliveryRoutes");
 app.use("/api", testDeliveryRoutes); // Test delivery options

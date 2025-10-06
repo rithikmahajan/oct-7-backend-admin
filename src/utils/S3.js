@@ -24,18 +24,47 @@ const s3 = new S3Client({
   },
 });
 
-// Helper function to construct proper public URL (virtual-hosted-style)
-// Per AWS/Ceph S3 docs, anonymous GET commonly works via bucketname.endpoint/key
+// Helper function to construct proper public URL for Contabo Object Storage
+// Contabo uses a specific public URL format with bucket ID
 const getPublicUrl = (fileName) => {
-  const endpoint = process.env.S3_ENDPOINT || ""; // e.g., https://usc1.contabostorage.com
+  const endpoint = process.env.S3_ENDPOINT || "https://usc1.contabostorage.com";
+  const bucketName = process.env.AWS_BUCKET_NAME;
+  
+  // Contabo public URL format: https://usc1.contabostorage.com/BUCKET_ID:BUCKET_NAME/filename
+  // The bucket ID is visible in the Contabo dashboard when making bucket public
+  const bucketId = process.env.CONTABO_BUCKET_ID || "adf54c80e0954db683f5fc64ca387076";
+  
+  // Remove protocol from endpoint to get clean host
   const endpointHost = endpoint.replace(/^https?:\/\//, "").replace(/\/$/, "");
-  return `https://${process.env.AWS_BUCKET_NAME}.${endpointHost}/${fileName}`;
+  
+  // Contabo public URL format
+  const publicUrl = `https://${endpointHost}/${bucketId}:${bucketName}/${fileName}`;
+  
+  console.log(`🔗 Generated Contabo public URL: ${publicUrl}`);
+  return publicUrl;
+};
+
+// Alternative path-style URL (for S3 API access, not public)
+const getPathStyleUrl = (fileName) => {
+  const endpoint = process.env.S3_ENDPOINT || "https://usc1.contabostorage.com";
+  const bucketName = process.env.AWS_BUCKET_NAME;
+  
+  // Standard S3 path-style format (for API access, requires authentication)
+  const pathStyleUrl = `${endpoint}/${bucketName}/${fileName}`;
+  console.log(`🔗 Generated S3 API path-style URL: ${pathStyleUrl}`);
+  return pathStyleUrl;
 };
 
 // For ecommerce applications, we need permanent public URLs that never expire
 const generatePermanentUrl = (fileName) => {
   // Return direct public URL - no expiry, permanent access
-  return getPublicUrl(fileName);
+  // Try virtual-hosted-style first (recommended for Contabo)
+  const publicUrl = getPublicUrl(fileName);
+  
+  console.log(`✅ Permanent public URL generated: ${publicUrl}`);
+  console.log(`📝 This URL will work permanently without expiry as long as the file exists`);
+  
+  return publicUrl;
 };
 
 // Set object ACL after upload (fallback option)
@@ -274,5 +303,6 @@ module.exports = {
   cleanupFailedUploads,
   setObjectPublicACL,
   getPublicUrl,
+  getPathStyleUrl,
   generatePermanentUrl,
 };
