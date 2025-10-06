@@ -42,3 +42,39 @@ exports.verifyToken = async (req, res, next) => {
         }
     }
 };
+
+// Optional middleware to verify JWT token (allows both authenticated and guest users)
+exports.verifyTokenOptional = async (req, res, next) => {
+    try {
+        // Extract the token from Authorization header
+        const authHeader = req.headers.authorization;
+
+        // If no token is present, continue as guest user
+        if (!authHeader || !authHeader.startsWith("Bearer ")) {
+            req.user = null; // No authenticated user
+            return next();
+        }
+
+        const token = authHeader.split(" ")[1]; // Extract token after 'Bearer'
+
+        // Verify the token using the secret key
+        const decodedInfo = jwt.verify(token, process.env.SECRET_KEY);
+        console.log("Decoded inside verify token optional payload:", decodedInfo);
+
+        // Check if decoded token contains user ID
+        if (decodedInfo && decodedInfo._id) {
+            req.user = decodedInfo; // Attach decoded user data to request
+        } else {
+            req.user = null; // Invalid token treated as guest
+        }
+
+        return next(); // Proceed to next middleware or route
+
+    } catch (error) {
+        console.log("JWT Optional Verification Error:", error);
+        
+        // If token verification fails, continue as guest user
+        req.user = null;
+        return next();
+    }
+};

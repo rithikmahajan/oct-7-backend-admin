@@ -1,5 +1,6 @@
-import React, { useState, useMemo, useCallback, useReducer, useRef } from 'react';
-import { Search, MessageSquare, Plus, Minus, Edit, Trash2, X } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { Search, MessageSquare, Plus, Minus, Edit, Trash2, X, Loader2, AlertCircle, CheckCircle } from 'lucide-react';
+import { faqAPI } from '../api/endpoints';
 
 /**
  * FAQ Management Component - Performance Optimized
@@ -48,342 +49,356 @@ const MODAL_TYPES = {
   DELETE_SUCCESS: 'delete_success'
 };
 
-// Action types for reducer
-const FAQ_ACTIONS = {
-  SET_FAQS: 'SET_FAQS',
-  ADD_FAQ: 'ADD_FAQ',
-  UPDATE_FAQ: 'UPDATE_FAQ',
-  DELETE_FAQ: 'DELETE_FAQ',
-  SET_LOADING: 'SET_LOADING',
-  SET_ERROR: 'SET_ERROR'
-};
-
-const UI_ACTIONS = {
-  SET_SEARCH_TERM: 'SET_SEARCH_TERM',
-  SET_FORM_DATA: 'SET_FORM_DATA',
-  SET_EDITING_FAQ: 'SET_EDITING_FAQ',
-  SET_EXPANDED_FAQS: 'SET_EXPANDED_FAQS',
-  SET_MODAL: 'SET_MODAL',
-  RESET_FORM: 'RESET_FORM',
-  TOGGLE_FAQ_EXPANSION: 'TOGGLE_FAQ_EXPANSION'
-};
-
-// Reducer for FAQ data management
-const faqReducer = (state, action) => {
-  switch (action.type) {
-    case FAQ_ACTIONS.SET_FAQS:
-      return { ...state, faqs: action.payload, loading: false, error: null };
-    case FAQ_ACTIONS.ADD_FAQ:
-      return { 
-        ...state, 
-        faqs: [action.payload, ...state.faqs],
-        loading: false,
-        error: null
-      };
-    case FAQ_ACTIONS.UPDATE_FAQ:
-      return {
-        ...state,
-        faqs: state.faqs.map(faq => 
-          faq.id === action.payload.id ? action.payload : faq
-        ),
-        loading: false,
-        error: null
-      };
-    case FAQ_ACTIONS.DELETE_FAQ:
-      return {
-        ...state,
-        faqs: state.faqs.filter(faq => faq.id !== action.payload),
-        loading: false,
-        error: null
-      };
-    case FAQ_ACTIONS.SET_LOADING:
-      return { ...state, loading: action.payload };
-    case FAQ_ACTIONS.SET_ERROR:
-      return { ...state, error: action.payload, loading: false };
-    default:
-      return state;
-  }
-};
-
-// Reducer for UI state management
-const uiReducer = (state, action) => {
-  switch (action.type) {
-    case UI_ACTIONS.SET_SEARCH_TERM:
-      return { ...state, searchTerm: action.payload };
-    case UI_ACTIONS.SET_FORM_DATA:
-      return { 
-        ...state, 
-        formData: { ...state.formData, ...action.payload } 
-      };
-    case UI_ACTIONS.SET_EDITING_FAQ:
-      return { ...state, editingFaq: action.payload };
-    case UI_ACTIONS.SET_EXPANDED_FAQS:
-      return { ...state, expandedFaqs: action.payload };
-    case UI_ACTIONS.SET_MODAL:
-      return { ...state, activeModal: action.payload.type, modalData: action.payload.data };
-    case UI_ACTIONS.RESET_FORM:
-      return { 
-        ...state, 
-        formData: { title: '', detail: '' },
-        editingFaq: null
-      };
-    case UI_ACTIONS.TOGGLE_FAQ_EXPANSION:
-      const newExpandedFaqs = new Set(state.expandedFaqs);
-      if (newExpandedFaqs.has(action.payload)) {
-        newExpandedFaqs.delete(action.payload);
-      } else {
-        newExpandedFaqs.add(action.payload);
-      }
-      return { ...state, expandedFaqs: newExpandedFaqs };
-    default:
-      return state;
-  }
-};
-// Custom hooks for better separation of concerns and performance
-const useDebouncedValue = (value, delay) => {
-  const [debouncedValue, setDebouncedValue] = useState(value);
-  const timeoutRef = useRef(null);
-
-  React.useEffect(() => {
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current);
-    }
-    
-    timeoutRef.current = setTimeout(() => {
-      setDebouncedValue(value);
-    }, delay);
-
-    return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-    };
-  }, [value, delay]);
-
-  return debouncedValue;
-};
-
-// Validation utilities - Memoized for performance
-const validateFaqForm = React.memo((formData) => {
+// Simplified validation utilities
+const validateFaqForm = (formData) => {
   const errors = {};
   
-  if (!formData.title?.trim()) {
+  // Validate title
+  const title = formData.title?.trim() || '';
+  if (!title) {
     errors.title = 'Title is required';
-  } else if (formData.title.length < FAQ_CONFIG.VALIDATION_RULES.title.minLength) {
+  } else if (title.length < FAQ_CONFIG.VALIDATION_RULES.title.minLength) {
     errors.title = `Title must be at least ${FAQ_CONFIG.VALIDATION_RULES.title.minLength} characters`;
-  } else if (formData.title.length > FAQ_CONFIG.VALIDATION_RULES.title.maxLength) {
+  } else if (title.length > FAQ_CONFIG.VALIDATION_RULES.title.maxLength) {
     errors.title = `Title must not exceed ${FAQ_CONFIG.VALIDATION_RULES.title.maxLength} characters`;
   }
   
-  if (!formData.detail?.trim()) {
+  // Validate detail
+  const detail = formData.detail?.trim() || '';
+  if (!detail) {
     errors.detail = 'Detail is required';
-  } else if (formData.detail.length < FAQ_CONFIG.VALIDATION_RULES.detail.minLength) {
+  } else if (detail.length < FAQ_CONFIG.VALIDATION_RULES.detail.minLength) {
     errors.detail = `Detail must be at least ${FAQ_CONFIG.VALIDATION_RULES.detail.minLength} characters`;
-  } else if (formData.detail.length > FAQ_CONFIG.VALIDATION_RULES.detail.maxLength) {
+  } else if (detail.length > FAQ_CONFIG.VALIDATION_RULES.detail.maxLength) {
     errors.detail = `Detail must not exceed ${FAQ_CONFIG.VALIDATION_RULES.detail.maxLength} characters`;
   }
   
-  return {
-    errors,
-    isValid: Object.keys(errors).length === 0
-  };
-});
+  return errors;
+};
 
-// Sample data with better structure
-const INITIAL_FAQS = [
-  {
-    id: 1,
-    title: 'WHAT DO I NEED TO KNOW BEFORE SIGNING UP TO THE YORAA MEMBERSHIP?',
-    detail: 'All your purchases in store and online are rewarded with points. To collect points in store, always remember to scan your membership ID via the H&M app. You can also earn points by completing your profile, earning you 20 points, by recycling your garments earning you 20 points, by bringing your own bag when you shop in-store earning you 5 points, and by inviting your friends to become members. You\'ll earn 50 points for every new member that completes their first purchase. Your points will be displayed on your membership account which can take up to 24 hours to update.',
-    createdAt: '2024-01-15',
-    updatedAt: '2024-01-15',
-    isActive: true,
-    category: 'membership',
-    priority: 1
-  },
-  {
-    id: 2,
-    title: 'HOW DO I EARN POINTS WITH MY YORAA MEMBERSHIP?',
-    detail: 'All your purchases in store and online are rewarded with points. To collect points in store, always remember to scan your membership ID via the H&M app. You can also earn points by completing your profile, earning you 20 points, by recycling your garments earning you 20 points, by bringing your own bag when you shop in-store earning you 5 points, and by inviting your friends to become members. You\'ll earn 50 points for every new member that completes their first purchase. Your points will be displayed on your membership account which can take up to 24 hours to update.',
-    createdAt: '2024-01-10',
-    updatedAt: '2024-01-10',
-    isActive: true,
-    category: 'points',
-    priority: 2
-  },
-  {
-    id: 3,
-    title: 'HOW LONG DOES SHIPPING TAKE?',
-    detail: 'Standard shipping takes 3-5 business days. Express shipping is available for 1-2 business days delivery. Free shipping is available on orders over $50.',
-    createdAt: '2024-01-05',
-    updatedAt: '2024-01-05',
-    isActive: true,
-    category: 'shipping',
-    priority: 3
-  }
-];
+// Initial state for form data
+const INITIAL_FORM_DATA = {
+  title: '',
+  detail: '',
+  category: 'general',
+  isActive: true
+};
 
-const FaqManagement = React.memo(() => {
-  // FAQ data state
-  const [faqState, faqDispatch] = useReducer(faqReducer, {
-    faqs: INITIAL_FAQS,
-    loading: false,
-    error: null
-  });
+const FaqManagement = () => {
+  // Core state
+  const [faqs, setFaqs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [formData, setFormData] = useState(INITIAL_FORM_DATA);
+  const [editingFaq, setEditingFaq] = useState(null);
+  const [expandedFaqs, setExpandedFaqs] = useState(new Set());
+  const [activeModal, setActiveModal] = useState(MODAL_TYPES.NONE);
+  const [modalData, setModalData] = useState(null);
+  const [formErrors, setFormErrors] = useState({});
+  const [submitting, setSubmitting] = useState(false);
+  const [categories, setCategories] = useState([]);
+  
+  // Refs
+  const searchTimeoutRef = useRef(null);
 
-  // UI state
-  const [uiState, uiDispatch] = useReducer(uiReducer, {
-    searchTerm: '',
-    formData: { title: '', detail: '' },
-    editingFaq: null,
-    expandedFaqs: new Set(),
-    activeModal: MODAL_TYPES.NONE,
-    modalData: null
-  });
+  // Load FAQs and categories on component mount
+  useEffect(() => {
+    loadFaqs();
+    loadCategories();
+  }, []);
 
-  // Refs for performance optimization
-  const formDataRef = useRef(uiState.formData);
-  const validationCacheRef = useRef(new Map());
-
-  // Update ref when formData changes
-  React.useEffect(() => {
-    formDataRef.current = uiState.formData;
-  }, [uiState.formData]);
-
-  // Debounced search term for better performance
-  const debouncedSearchTerm = useDebouncedValue(uiState.searchTerm, FAQ_CONFIG.SEARCH_DEBOUNCE_MS);
-
-  /**
-   * Form validation with caching for better performance
-   */
-  const formValidation = useMemo(() => {
-    const cacheKey = `${uiState.formData.title}|${uiState.formData.detail}`;
-    
-    if (validationCacheRef.current.has(cacheKey)) {
-      return validationCacheRef.current.get(cacheKey);
+  // Debounced search
+  useEffect(() => {
+    if (searchTimeoutRef.current) {
+      clearTimeout(searchTimeoutRef.current);
     }
     
-    const result = validateFaqForm(uiState.formData);
+    searchTimeoutRef.current = setTimeout(() => {
+      if (searchTerm.trim()) {
+        searchFaqs(searchTerm);
+      } else {
+        loadFaqs();
+      }
+    }, FAQ_CONFIG.SEARCH_DEBOUNCE_MS);
     
-    // Cache the result to avoid re-computation
-    if (validationCacheRef.current.size > 100) {
-      validationCacheRef.current.clear(); // Prevent memory leaks
-    }
-    validationCacheRef.current.set(cacheKey, result);
-    
-    return result;
-  }, [uiState.formData.title, uiState.formData.detail]);
+    return () => {
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+      }
+    };
+  }, [searchTerm]);
 
-  /**
-   * Filtered and sorted FAQs based on search term
-   * Optimized with proper dependencies and stable filtering
-   */
-  const filteredFaqs = useMemo(() => {
-    if (!debouncedSearchTerm.trim()) return faqState.faqs;
-    
-    const searchLower = debouncedSearchTerm.toLowerCase();
-    
-    return faqState.faqs.filter(faq => {
-      const titleMatch = faq.title.toLowerCase().includes(searchLower);
-      const detailMatch = faq.detail.toLowerCase().includes(searchLower);
-      const categoryMatch = faq.category?.toLowerCase().includes(searchLower);
+  // API Functions - Pure dynamic data
+  const loadFaqs = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const response = await faqAPI.getAllFaqs({
+        sortBy: 'createdAt',
+        sortOrder: 'desc'
+      });
       
-      return titleMatch || detailMatch || categoryMatch;
-    }).sort((a, b) => a.priority - b.priority);
-  }, [faqState.faqs, debouncedSearchTerm]);
-
-  /**
-   * FAQ Management Actions - Optimized with stable references
-   */
-  const faqActions = useMemo(() => {
-    const createFaq = (formData) => {
-      const newFaq = {
-        id: Date.now(), // Use proper UUID in production
-        title: formData.title.trim(),
-        detail: formData.detail.trim(),
-        createdAt: new Date().toISOString().split('T')[0],
-        updatedAt: new Date().toISOString().split('T')[0],
-        isActive: true,
-        category: 'general',
-        priority: faqState.faqs.length + 1
-      };
-
-      faqDispatch({ type: FAQ_ACTIONS.ADD_FAQ, payload: newFaq });
-      uiDispatch({ type: UI_ACTIONS.RESET_FORM });
-    };
-
-    const updateFaq = (id, formData) => {
-      const updatedFaq = {
-        ...uiState.editingFaq,
-        title: formData.title.trim(),
-        detail: formData.detail.trim(),
-        updatedAt: new Date().toISOString().split('T')[0]
-      };
-
-      faqDispatch({ type: FAQ_ACTIONS.UPDATE_FAQ, payload: updatedFaq });
-      uiDispatch({ type: UI_ACTIONS.RESET_FORM });
-      uiDispatch({ type: UI_ACTIONS.SET_MODAL, payload: { type: MODAL_TYPES.SUCCESS, data: null } });
-    };
-
-    const deleteFaq = (id) => {
-      faqDispatch({ type: FAQ_ACTIONS.DELETE_FAQ, payload: id });
-      uiDispatch({ type: UI_ACTIONS.SET_MODAL, payload: { type: MODAL_TYPES.DELETE_SUCCESS, data: null } });
-    };
-
-    return { create: createFaq, update: updateFaq, delete: deleteFaq };
-  }, [faqState.faqs.length, uiState.editingFaq]);
-
-  /**
-   * Event handlers with useCallback optimization and stable dependencies
-   */
-  const handleCreateFaq = useCallback(() => {
-    if (!formValidation.isValid) return;
-    faqActions.create(formDataRef.current);
-  }, [formValidation.isValid, faqActions]);
-
-  const handleEditFaq = useCallback((faq) => {
-    uiDispatch({ type: UI_ACTIONS.SET_EDITING_FAQ, payload: faq });
-    uiDispatch({ type: UI_ACTIONS.SET_FORM_DATA, payload: { title: faq.title, detail: faq.detail } });
-    uiDispatch({ type: UI_ACTIONS.SET_MODAL, payload: { type: MODAL_TYPES.EDIT, data: faq } });
-  }, []);
-
-  const handleUpdateFaq = useCallback(() => {
-    if (!formValidation.isValid || !uiState.editingFaq) return;
-    faqActions.update(uiState.editingFaq.id, formDataRef.current);
-  }, [formValidation.isValid, uiState.editingFaq, faqActions]);
-
-  const handleDeleteFaq = useCallback((faqId) => {
-    const faqToDelete = faqState.faqs.find(faq => faq.id === faqId);
-    uiDispatch({ type: UI_ACTIONS.SET_MODAL, payload: { type: MODAL_TYPES.DELETE_CONFIRM, data: faqToDelete } });
-  }, [faqState.faqs]);
-
-  const handleConfirmDelete = useCallback(() => {
-    if (uiState.modalData) {
-      faqActions.delete(uiState.modalData.id);
+      // Handle different response structures from backend
+      console.log('Load FAQs response:', response.data);
+      
+      let faqData = [];
+      if (response.data?.data?.faqs) {
+        faqData = response.data.data.faqs;
+      } else if (response.data?.faqs) {
+        faqData = response.data.faqs;
+      } else if (Array.isArray(response.data?.data)) {
+        faqData = response.data.data;
+      } else if (Array.isArray(response.data)) {
+        faqData = response.data;
+      }
+      
+      const processedFaqs = Array.isArray(faqData) ? faqData.map(faq => ({
+        ...faq,
+        id: faq.id || faq._id, // Ensure we have an id field
+        _id: faq._id || faq.id  // Keep both for compatibility
+      })) : [];
+      
+      console.log('Processed FAQs:', processedFaqs.length, 'items');
+      setFaqs(processedFaqs);
+    } catch (err) {
+      console.error('Error loading FAQs:', err);
+      setError(err.response?.data?.message || 'Failed to load FAQs. Please check your backend connection.');
+      setFaqs([]); // Clear any existing data on error
+    } finally {
+      setLoading(false);
     }
-  }, [uiState.modalData, faqActions]);
+  };
 
-  const handleCancelEdit = useCallback(() => {
-    uiDispatch({ type: UI_ACTIONS.RESET_FORM });
-    uiDispatch({ type: UI_ACTIONS.SET_MODAL, payload: { type: MODAL_TYPES.NONE, data: null } });
-  }, []);
+  const loadCategories = async () => {
+    try {
+      const response = await faqAPI.getCategories();
+      
+      // Handle different response structures from backend
+      const categoryData = response.data?.data || response.data?.categories || response.data || [];
+      setCategories(Array.isArray(categoryData) ? categoryData : []);
+    } catch (err) {
+      console.error('Error loading categories:', err);
+      setError(err.response?.data?.message || 'Failed to load categories. Please check your backend connection.');
+      setCategories([]); // No fallback categories
+    }
+  };
 
-  // Optimized form change handler with batched updates
-  const handleFormChange = useCallback((field, value) => {
-    uiDispatch({ type: UI_ACTIONS.SET_FORM_DATA, payload: { [field]: value } });
-  }, []);
+  const searchFaqs = async (query) => {
+    try {
+      setLoading(true);
+      setError(null);
+      const response = await faqAPI.searchFaqs(query);
+      
+      // Handle different response structures from backend
+      const faqData = response.data?.data || response.data?.faqs || response.data || [];
+      const processedFaqs = Array.isArray(faqData) ? faqData.map(faq => ({
+        ...faq,
+        id: faq.id || faq._id, // Ensure we have an id field
+        _id: faq._id || faq.id  // Keep both for compatibility
+      })) : [];
+      setFaqs(processedFaqs);
+    } catch (err) {
+      console.error('Error searching FAQs:', err);
+      setError(err.response?.data?.message || 'Failed to search FAQs. Please check your backend connection.');
+      setFaqs([]); // Clear results on search error
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  const handleSearchChange = useCallback((e) => {
-    uiDispatch({ type: UI_ACTIONS.SET_SEARCH_TERM, payload: e.target.value });
-  }, []);
+  // Form validation
+  const validateForm = () => {
+    const errors = {};
+    
+    if (!formData.title?.trim()) {
+      errors.title = 'Title is required';
+    } else if (formData.title.length < FAQ_CONFIG.VALIDATION_RULES.title.minLength) {
+      errors.title = `Title must be at least ${FAQ_CONFIG.VALIDATION_RULES.title.minLength} characters`;
+    } else if (formData.title.length > FAQ_CONFIG.VALIDATION_RULES.title.maxLength) {
+      errors.title = `Title must not exceed ${FAQ_CONFIG.VALIDATION_RULES.title.maxLength} characters`;
+    }
+    
+    if (!formData.detail?.trim()) {
+      errors.detail = 'Detail is required';
+    } else if (formData.detail.length < FAQ_CONFIG.VALIDATION_RULES.detail.minLength) {
+      errors.detail = `Detail must be at least ${FAQ_CONFIG.VALIDATION_RULES.detail.minLength} characters`;
+    } else if (formData.detail.length > FAQ_CONFIG.VALIDATION_RULES.detail.maxLength) {
+      errors.detail = `Detail must not exceed ${FAQ_CONFIG.VALIDATION_RULES.detail.maxLength} characters`;
+    }
+    
+    setFormErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
 
-  const handleToggleFaqExpansion = useCallback((faqId) => {
-    uiDispatch({ type: UI_ACTIONS.TOGGLE_FAQ_EXPANSION, payload: faqId });
-  }, []);
+  // FAQ CRUD Operations
+  const createFaq = async () => {
+    if (!validateForm()) {
+      console.log('Form validation failed:', formErrors);
+      return;
+    }
+    
+    try {
+      setSubmitting(true);
+      setError(null);
+      
+      console.log('Creating FAQ with data:', {
+        title: formData.title.trim(),
+        detail: formData.detail.trim(),
+        category: formData.category,
+        isActive: formData.isActive
+      });
+      
+      const response = await faqAPI.createFaq({
+        title: formData.title.trim(),
+        detail: formData.detail.trim(),
+        category: formData.category,
+        isActive: formData.isActive
+      });
+      
+      console.log('FAQ creation response:', response);
+      
+      // Handle success response
+      if (response.status === 201 || response.status === 200) {
+        console.log('FAQ created successfully, refreshing list...');
+        setFormData(INITIAL_FORM_DATA);
+        setFormErrors({});
+        setActiveModal(MODAL_TYPES.SUCCESS);
+        await loadFaqs(); // Refresh the list
+      }
+    } catch (err) {
+      console.error('Error creating FAQ:', err);
+      setError(err.response?.data?.message || 'Failed to create FAQ. Please check your backend connection.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
-  const handleCloseModal = useCallback(() => {
-    uiDispatch({ type: UI_ACTIONS.SET_MODAL, payload: { type: MODAL_TYPES.NONE, data: null } });
-  }, []);
+  const updateFaq = async () => {
+    if (!validateForm() || !editingFaq) return;
+    
+    try {
+      setSubmitting(true);
+      setError(null);
+      
+      const response = await faqAPI.updateFaq(editingFaq.id, {
+        title: formData.title.trim(),
+        detail: formData.detail.trim(),
+        category: formData.category,
+        isActive: formData.isActive
+      });
+      
+      // Handle success response
+      if (response.status === 200) {
+        setFormData(INITIAL_FORM_DATA);
+        setFormErrors({});
+        setEditingFaq(null);
+        setActiveModal(MODAL_TYPES.SUCCESS);
+        await loadFaqs(); // Refresh the list
+      }
+    } catch (err) {
+      console.error('Error updating FAQ:', err);
+      setError(err.response?.data?.message || 'Failed to update FAQ. Please check your backend connection.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const deleteFaq = async (id) => {
+    try {
+      setSubmitting(true);
+      setError(null);
+      
+      const response = await faqAPI.deleteFaq(id);
+      
+      // Handle success response
+      if (response.status === 200 || response.status === 204) {
+        setActiveModal(MODAL_TYPES.DELETE_SUCCESS);
+        await loadFaqs(); // Refresh the list
+      }
+    } catch (err) {
+      console.error('Error deleting FAQ:', err);
+      setError(err.response?.data?.message || 'Failed to delete FAQ. Please check your backend connection.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Event handlers
+  const handleCreateFaq = () => {
+    createFaq();
+  };
+
+  const handleEditFaq = (faq) => {
+    setEditingFaq(faq);
+    setFormData({
+      title: faq.title,
+      detail: faq.detail,
+      category: faq.category || 'general',
+      isActive: faq.isActive !== false
+    });
+    setActiveModal(MODAL_TYPES.EDIT);
+    setModalData(faq);
+  };
+
+  const handleUpdateFaq = () => {
+    updateFaq();
+  };
+
+  const handleDeleteFaq = (faqId) => {
+    const faqToDelete = faqs.find(faq => faq.id === faqId);
+    setActiveModal(MODAL_TYPES.DELETE_CONFIRM);
+    setModalData(faqToDelete);
+  };
+
+  const handleConfirmDelete = () => {
+    if (modalData) {
+      deleteFaq(modalData.id);
+    }
+  };
+
+  const handleCancelEdit = () => {
+    setFormData(INITIAL_FORM_DATA);
+    setFormErrors({});
+    setEditingFaq(null);
+    setActiveModal(MODAL_TYPES.NONE);
+    setModalData(null);
+  };
+
+  const handleFormChange = (field, value) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+    
+    // Clear field error and validate in real-time
+    if (formErrors[field]) {
+      setFormErrors(prev => ({ ...prev, [field]: '' }));
+    }
+    
+    // Real-time validation for better UX
+    const updatedFormData = { ...formData, [field]: value };
+    const errors = validateFaqForm(updatedFormData);
+    setFormErrors(errors);
+  };
+
+  const handleSearchChange = (e) => {
+    setSearchTerm(e.target.value);
+  };
+
+  const handleToggleFaqExpansion = (faqId) => {
+    setExpandedFaqs(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(faqId)) {
+        newSet.delete(faqId);
+      } else {
+        newSet.add(faqId);
+      }
+      return newSet;
+    });
+  };
+
+  const handleCloseModal = () => {
+    setActiveModal(MODAL_TYPES.NONE);
+    setModalData(null);
+  };
 
   return (
     <div className="space-y-6 bg-gray-50 min-h-screen p-6">
@@ -394,11 +409,13 @@ const FaqManagement = React.memo(() => {
       <div className="bg-white rounded-xl shadow-sm p-8">
         {/* FAQ Creation Section */}
         <FaqFormSection
-          formData={uiState.formData}
-          formValidation={formValidation}
-          editingFaq={uiState.editingFaq}
+          formData={formData}
+          formErrors={formErrors}
+          editingFaq={editingFaq}
+          submitting={submitting}
+          categories={categories}
           onFormChange={handleFormChange}
-          onSubmit={uiState.editingFaq ? handleUpdateFaq : handleCreateFaq}
+          onSubmit={editingFaq ? handleUpdateFaq : handleCreateFaq}
           onCancel={handleCancelEdit}
         />
 
@@ -407,11 +424,11 @@ const FaqManagement = React.memo(() => {
 
         {/* FAQ List Section */}
         <FaqListSection
-          faqs={filteredFaqs}
-          searchTerm={uiState.searchTerm}
-          expandedFaqs={uiState.expandedFaqs}
-          loading={faqState.loading}
-          error={faqState.error}
+          faqs={faqs}
+          searchTerm={searchTerm}
+          expandedFaqs={expandedFaqs}
+          loading={loading}
+          error={error}
           onSearchChange={handleSearchChange}
           onToggleExpand={handleToggleFaqExpansion}
           onEdit={handleEditFaq}
@@ -421,10 +438,12 @@ const FaqManagement = React.memo(() => {
 
       {/* Modals */}
       <ModalManager
-        activeModal={uiState.activeModal}
-        modalData={uiState.modalData}
-        formData={uiState.formData}
-        formValidation={formValidation}
+        activeModal={activeModal}
+        modalData={modalData}
+        formData={formData}
+        formErrors={formErrors}
+        submitting={submitting}
+        categories={categories}
         onFormChange={handleFormChange}
         onSave={handleUpdateFaq}
         onCancel={handleCancelEdit}
@@ -433,7 +452,7 @@ const FaqManagement = React.memo(() => {
       />
     </div>
   );
-});
+};
 
 /**
  * Header Section Component
@@ -452,12 +471,36 @@ const HeaderSection = React.memo(() => (
  */
 const FaqFormSection = React.memo(({ 
   formData, 
-  formValidation, 
+  formErrors, 
   editingFaq, 
+  submitting,
+  categories,
   onFormChange, 
   onSubmit, 
   onCancel 
-}) => (
+}) => {
+  // More robust validation check
+  const hasValidTitle = formData.title?.trim() && formData.title.trim().length >= 5;
+  const hasValidDetail = formData.detail?.trim() && formData.detail.trim().length >= 10;
+  const hasNoErrors = Object.keys(formErrors).length === 0;
+  const isValid = hasValidTitle && hasValidDetail && hasNoErrors;
+  
+  // Debug logging for button state
+  if (formData.title || formData.detail) {
+    console.log('Form validation:', {
+      title: formData.title,
+      titleLength: formData.title?.trim().length,
+      hasValidTitle,
+      detail: formData.detail,
+      detailLength: formData.detail?.trim().length,
+      hasValidDetail,
+      errors: formErrors,
+      hasNoErrors,
+      isValid
+    });
+  }
+  
+  return (
   <div className="mb-8">
     <h2 className="text-xl font-semibold text-gray-900 mb-6">FAQ Management System</h2>
     
@@ -470,7 +513,7 @@ const FaqFormSection = React.memo(({
         onChange={onFormChange}
         field="title"
         placeholder="Enter FAQ title..."
-        error={formValidation.errors.title}
+        error={formErrors.title}
         maxLength={FAQ_CONFIG.MAX_TITLE_LENGTH}
         required
       />
@@ -482,33 +525,60 @@ const FaqFormSection = React.memo(({
         onChange={onFormChange}
         field="detail"
         placeholder="Enter detailed FAQ answer..."
-        error={formValidation.errors.detail}
+        error={formErrors.detail}
         maxLength={FAQ_CONFIG.MAX_DETAIL_LENGTH}
         multiline
         rows={4}
         required
       />
+
+      {/* Category Select */}
+      <div className="space-y-2">
+        <label className="block text-sm font-medium text-gray-700">
+          Category
+        </label>
+        <select
+          value={formData.category}
+          onChange={(e) => onFormChange('category', e.target.value)}
+          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+          {categories.length === 0 ? (
+            <option value="general">General</option>
+          ) : (
+            categories.map(category => (
+              <option key={category} value={category}>
+                {typeof category === 'string' 
+                  ? category.charAt(0).toUpperCase() + category.slice(1)
+                  : category.name || category.title || 'Unknown'
+                }
+              </option>
+            ))
+          )}
+        </select>
+      </div>
     </div>
 
     {/* Action Buttons */}
     <div className="flex items-center space-x-4 mt-6">
       <button
         onClick={onSubmit}
-        disabled={!formValidation.isValid}
-        className={`px-12 py-3 rounded-full font-medium text-white transition-all ${
-          formValidation.isValid 
+        disabled={!isValid || submitting}
+        className={`px-12 py-3 rounded-full font-medium text-white transition-all flex items-center space-x-2 ${
+          isValid && !submitting
             ? 'bg-gray-900 hover:bg-gray-800 cursor-pointer focus:ring-2 focus:ring-gray-500 focus:ring-offset-2' 
             : 'bg-gray-400 cursor-not-allowed'
         }`}
         aria-label={editingFaq ? 'Update FAQ' : 'Create new FAQ'}
       >
-        {editingFaq ? 'Update FAQ' : 'Create FAQ'}
+        {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+        <span>{editingFaq ? 'Update FAQ' : 'Create FAQ'}</span>
       </button>
       
       {editingFaq && (
         <button
           onClick={onCancel}
-          className="px-8 py-3 rounded-full font-medium text-gray-700 bg-gray-200 hover:bg-gray-300 transition-colors focus:ring-2 focus:ring-gray-400 focus:ring-offset-2"
+          disabled={submitting}
+          className="px-8 py-3 rounded-full font-medium text-gray-700 bg-gray-200 hover:bg-gray-300 transition-colors focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 disabled:opacity-50"
           aria-label="Cancel editing"
         >
           Cancel
@@ -516,14 +586,6 @@ const FaqFormSection = React.memo(({
       )}
     </div>
   </div>
-), (prevProps, nextProps) => {
-  // Custom comparison function for better memoization
-  return (
-    prevProps.formData.title === nextProps.formData.title &&
-    prevProps.formData.detail === nextProps.formData.detail &&
-    prevProps.formValidation.isValid === nextProps.formValidation.isValid &&
-    JSON.stringify(prevProps.formValidation.errors) === JSON.stringify(nextProps.formValidation.errors) &&
-    prevProps.editingFaq?.id === nextProps.editingFaq?.id
   );
 });
 
@@ -658,7 +720,7 @@ const FaqListSection = React.memo(({
             ))}
           </div>
         ) : (
-          <EmptyState searchTerm={searchTerm} />
+          <EmptyState searchTerm={searchTerm} hasError={!!error} />
         )}
       </>
     )}
@@ -678,14 +740,24 @@ const FaqListSection = React.memo(({
 /**
  * Empty State Component
  */
-const EmptyState = React.memo(({ searchTerm }) => (
+const EmptyState = React.memo(({ searchTerm, hasError }) => (
   <div className="text-center py-12">
     <MessageSquare className="h-12 w-12 text-gray-400 mx-auto mb-4" />
     <p className="text-lg font-medium text-gray-600">
-      {searchTerm ? 'No FAQs found matching your search' : 'No FAQ found'}
+      {hasError 
+        ? 'Unable to load FAQs' 
+        : searchTerm 
+          ? 'No FAQs found matching your search' 
+          : 'No FAQs available'
+      }
     </p>
     <p className="text-gray-500 mt-2">
-      {searchTerm ? 'Try adjusting your search terms' : 'Create your first FAQ to get started'}
+      {hasError 
+        ? 'Please check your backend connection and try again' 
+        : searchTerm 
+          ? 'Try adjusting your search terms' 
+          : 'Create your first FAQ to get started'
+      }
     </p>
   </div>
 ));
@@ -697,7 +769,9 @@ const ModalManager = React.memo(({
   activeModal, 
   modalData, 
   formData, 
-  formValidation, 
+  formErrors, 
+  submitting,
+  categories,
   onFormChange, 
   onSave, 
   onCancel, 
@@ -710,7 +784,9 @@ const ModalManager = React.memo(({
         <EditFaqModal
           faq={modalData}
           formData={formData}
-          formValidation={formValidation}
+          formErrors={formErrors}
+          submitting={submitting}
+          categories={categories}
           onFormChange={onFormChange}
           onSave={onSave}
           onCancel={onCancel}
@@ -738,11 +814,14 @@ const ModalManager = React.memo(({
 const EditFaqModal = React.memo(({ 
   faq, 
   formData, 
-  formValidation, 
+  formErrors, 
+  submitting,
+  categories,
   onFormChange, 
   onSave, 
   onCancel
 }) => {
+  const isValid = Object.keys(formErrors).length === 0 && formData.title?.trim() && formData.detail?.trim();
   const handleTitleChange = useCallback((field, value) => {
     onFormChange(field, value);
   }, [onFormChange]);
@@ -775,7 +854,7 @@ const EditFaqModal = React.memo(({
             onChange={handleTitleChange}
             field="title"
             placeholder="Enter FAQ title..."
-            error={formValidation.errors.title}
+            error={formErrors.title}
             maxLength={FAQ_CONFIG.MAX_TITLE_LENGTH}
             required
           />
@@ -787,26 +866,52 @@ const EditFaqModal = React.memo(({
             onChange={handleDetailChange}
             field="detail"
             placeholder="Enter detailed FAQ answer..."
-            error={formValidation.errors.detail}
+            error={formErrors.detail}
             maxLength={FAQ_CONFIG.MAX_DETAIL_LENGTH}
             multiline
             rows={4}
             required
           />
 
+          {/* Category Field */}
+          <div className="space-y-2">
+            <label className="block text-sm font-medium text-gray-700">
+              Category
+            </label>
+            <select
+              value={formData.category}
+              onChange={(e) => onFormChange('category', e.target.value)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              {categories.length === 0 ? (
+                <option value="general">General</option>
+              ) : (
+                categories.map(category => (
+                  <option key={category} value={category}>
+                    {typeof category === 'string' 
+                      ? category.charAt(0).toUpperCase() + category.slice(1)
+                      : category.name || category.title || 'Unknown'
+                    }
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+
           {/* Action Buttons */}
           <div className="flex items-center justify-center space-x-4 pt-4">
             <button
               onClick={onSave}
-              disabled={!formValidation.isValid}
-              className={`px-12 py-4 rounded-full font-medium text-white transition-all focus:ring-2 focus:ring-offset-2 ${
-                formValidation.isValid 
+              disabled={!isValid || submitting}
+              className={`px-12 py-4 rounded-full font-medium text-white transition-all focus:ring-2 focus:ring-offset-2 flex items-center space-x-2 ${
+                isValid && !submitting
                   ? 'bg-black hover:bg-gray-800 cursor-pointer focus:ring-gray-500' 
                   : 'bg-gray-400 cursor-not-allowed'
               }`}
               aria-label="Save FAQ changes"
             >
-              save
+              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>save</span>
             </button>
             
             <button

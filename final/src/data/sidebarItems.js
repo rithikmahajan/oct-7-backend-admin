@@ -35,6 +35,7 @@ const sidebarItems = [
       "Arrangement control",
       "new admin partner",
       "users /block user",
+      "FAQ Management",
     ],
   },
   {
