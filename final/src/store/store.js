@@ -23,7 +23,7 @@ import filtersSlice from './slices/filtersSlice';
 import productBundleSlice from './slices/productBundleSlice';
 import arrangementSlice from './slices/arrangementSlice';
 import partnerSlice from './slices/partnerSlice';
-import pushNotificationSlice from './slices/pushNotificationSlice';
+import notificationSlice from './slices/notificationSlice';
 import pointsSlice from './slices/pointsSlice';
 import inviteFriendSlice from './inviteFriendSlice';
 import cartAbandonmentSlice from './slices/cartAbandonmentSlice';
@@ -76,7 +76,7 @@ const rootReducer = combineReducers({
   productBundle: productBundleSlice,
   arrangement: arrangementSlice,
   partners: partnerSlice,
-  pushNotification: pushNotificationSlice,
+  notifications: notificationSlice,
   points: pointsSlice,
   inviteFriend: inviteFriendSlice,
   cartAbandonment: cartAbandonmentSlice,

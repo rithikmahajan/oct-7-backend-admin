@@ -132,8 +132,8 @@ const ContaboRoutes = require("./src/routes/ContaboRoutes");
 app.use("/api/contabo", ContaboRoutes); // Contabo S3 configuration and testing
 
 // Test delivery configuration endpoint
-const testDeliveryRoutes = require("./src/routes/testDeliveryRoutes");
-app.use("/api", testDeliveryRoutes); // Test delivery options
+// const testDeliveryRoutes = require("./src/routes/testDeliveryRoutes");
+// app.use("/api", testDeliveryRoutes); // Test delivery options - COMMENTED OUT: File does not exist
 
 // Add specific /api/profile endpoint for frontend compatibility
 const User = require("./src/models/User");

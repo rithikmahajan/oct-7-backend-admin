@@ -13,9 +13,11 @@ console.log('🔧 Environment check:', {
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || environmentConfig.apiUrl;
 console.log('🔧 Final API_BASE_URL:', API_BASE_URL);
 
-// Get admin token from localStorage or environment
+// Get Firebase admin token (different from user JWT tokens)
 const getAdminToken = () => {
-  return localStorage.getItem('adminToken') || import.meta.env.VITE_ADMIN_TOKEN || 'admin-token-2024';
+  // Always use the Firebase admin token from environment or hardcoded fallback
+  // Don't use localStorage adminToken as it contains JWT tokens, not the Firebase admin token
+  return import.meta.env.VITE_ADMIN_TOKEN || 'admin-token-2024';
 };
 
 // Create axios instance with default config

@@ -132,8 +132,14 @@ const razorpay = new Razorpay({
 });
 
 const SHIPROCKET_API_BASE = "https://apiv2.shiprocket.in/v1/external";
-const SHIPROCKET_EMAIL = "contact@yoraa.in";
-const SHIPROCKET_PASSWORD = "BW^54yx*quTPc5W8";
+const SHIPROCKET_EMAIL = process.env.SHIPROCKET_API_EMAIL;
+const SHIPROCKET_PASSWORD = process.env.SHIPROCKET_API_PASSWORD;
+
+// Validate Shiprocket environment variables
+if (!SHIPROCKET_EMAIL || !SHIPROCKET_PASSWORD) {
+  console.error("❌ Missing Shiprocket credentials in environment variables");
+  console.error("Required: SHIPROCKET_API_EMAIL, SHIPROCKET_API_PASSWORD");
+}
 
 // Create Order
 exports.createOrder = async (req, res) => {
@@ -670,15 +676,41 @@ exports.createOrder = async (req, res) => {
 // Get Shiprocket Token
 async function getShiprocketToken() {
   try {
+    // Validate credentials are available
+    if (!SHIPROCKET_EMAIL || !SHIPROCKET_PASSWORD) {
+      console.error("❌ Shiprocket credentials not configured in environment variables");
+      return null;
+    }
+    
+    console.log("🔐 Attempting Shiprocket authentication with email:", SHIPROCKET_EMAIL);
+    
     const response = await fetch(`${SHIPROCKET_API_BASE}/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: SHIPROCKET_EMAIL, password: SHIPROCKET_PASSWORD }),
     });
+    
     const data = await response.json();
-    return data.token;
+    
+    if (!response.ok) {
+      console.error("❌ Shiprocket Auth Failed:", {
+        status: response.status,
+        statusText: response.statusText,
+        data: data
+      });
+      return null;
+    }
+    
+    if (data.token) {
+      console.log("✅ Shiprocket authentication successful");
+      return data.token;
+    } else {
+      console.error("❌ No token received from Shiprocket:", data);
+      return null;
+    }
+    
   } catch (error) {
-    console.error("Shiprocket Auth Error:", error);
+    console.error("❌ Shiprocket Auth Error:", error);
     return null;
   }
 }
@@ -1106,7 +1138,7 @@ async function processShippingAsync(orderId) {
         ...order.shiprocketData.orderDetails,
         order_id: order.orderMetadata?.orderId || orderId,
         order_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
-        pickup_location: "warehouse"
+        pickup_location: "7769394" // Correct pickup location ID from Shiprocket
       };
       console.log(`✅ Using pre-populated Shiprocket data structure`);
     } else {
@@ -1114,7 +1146,7 @@ async function processShippingAsync(orderId) {
       shiprocketOrderData = {
         order_id: orderId,
         order_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
-        pickup_location: "warehouse",
+        pickup_location: "7769394", // Correct pickup location ID from Shiprocket
         billing_customer_name: order.address.firstName || "Guest",
         billing_last_name: order.address.lastName || "N/A",
         billing_address: `${order.address.address}${order.address.apartment ? ', ' + order.address.apartment : ''}${order.address.landmark ? ', Near ' + order.address.landmark : ''}`,
@@ -1160,6 +1192,34 @@ async function processShippingAsync(orderId) {
 
     const shiprocketData = await shiprocketResponse.json();
     console.log(`📋 Shiprocket response for order ${orderId}:`, shiprocketData);
+
+    // Handle 403 permission errors specifically
+    if (shiprocketResponse.status === 403) {
+      console.error(`🚫 SHIPROCKET PERMISSION ERROR for order ${orderId}:`);
+      console.error(`   Status: 403 - Unauthorized`);
+      console.error(`   Message: ${shiprocketData.message}`);
+      console.error(`   Account: ${SHIPROCKET_EMAIL} (Company ID: 5783639)`);
+      console.error(`   Diagnosis: Account authenticated successfully but lacks order creation permissions`);
+      console.error(`   Solution: Email support@shiprocket.in to enable API order management permissions`);
+      console.error(`   Reference: See SHIPROCKET_SUPPORT_REQUEST.md for email template`);
+      
+      await Order.findByIdAndUpdate(orderId, {
+        shipping_status: "PERMISSION_DENIED",
+        shipping_error: `Shiprocket Account Permission Issue: Account '${SHIPROCKET_EMAIL}' (Company ID: 5783639) lacks API order creation permissions. Email support@shiprocket.in with account details to enable order management API access.`,
+        shipping_failed_at: new Date(),
+        shiprocket_error_details: {
+          error_type: "API_PERMISSION_DENIED",
+          error_code: 403,
+          account_email: SHIPROCKET_EMAIL,
+          company_id: 5783639,
+          message: shiprocketData.message,
+          solution: "Contact Shiprocket support to enable order management API permissions",
+          support_email: "support@shiprocket.in"
+        }
+      });
+      
+      throw new Error(`Shiprocket API Permission Denied: Account '${SHIPROCKET_EMAIL}' requires order management permissions. Email support@shiprocket.in with Company ID 5783639 to resolve.`);
+    }
 
     if (shiprocketData.status_code === 1) {
       // Update order with Shiprocket details

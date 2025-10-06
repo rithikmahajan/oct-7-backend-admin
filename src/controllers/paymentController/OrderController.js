@@ -30,8 +30,14 @@ const razorpay = new Razorpay({
 });
 
 const SHIPROCKET_API_BASE = "https://apiv2.shiprocket.in/v1/external";
-const SHIPROCKET_EMAIL = "contact@yoraa.in";
-const SHIPROCKET_PASSWORD = "BW^54yx*quTPc5W8";
+const SHIPROCKET_EMAIL = process.env.SHIPROCKET_API_EMAIL;
+const SHIPROCKET_PASSWORD = process.env.SHIPROCKET_API_PASSWORD;
+
+// Validate Shiprocket environment variables
+if (!SHIPROCKET_EMAIL || !SHIPROCKET_PASSWORD) {
+  console.error("❌ Missing Shiprocket credentials in environment variables");
+  console.error("Required: SHIPROCKET_API_EMAIL, SHIPROCKET_API_PASSWORD");
+}
 
 // Enhanced Shiprocket token management with caching
 let shiprocketToken = null;
@@ -39,6 +45,12 @@ let tokenExpiryTime = null;
 
 async function getShiprocketToken() {
   try {
+    // Validate credentials are available
+    if (!SHIPROCKET_EMAIL || !SHIPROCKET_PASSWORD) {
+      console.error("❌ Shiprocket credentials not configured in environment variables");
+      return null;
+    }
+
     // Check if we have a valid cached token
     if (shiprocketToken && tokenExpiryTime && new Date() < tokenExpiryTime) {
       return shiprocketToken;
