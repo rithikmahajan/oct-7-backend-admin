@@ -24,28 +24,18 @@ const s3 = new S3Client({
   },
 });
 
-// Helper function to construct proper public URL for Contabo
+// Helper function to construct proper public URL (virtual-hosted-style)
+// Per AWS/Ceph S3 docs, anonymous GET commonly works via bucketname.endpoint/key
 const getPublicUrl = (fileName) => {
-  // Contabo path-style URL construction
-  return `${process.env.S3_ENDPOINT}/${process.env.AWS_BUCKET_NAME}/${fileName}`;
+  const endpoint = process.env.S3_ENDPOINT || ""; // e.g., https://usc1.contabostorage.com
+  const endpointHost = endpoint.replace(/^https?:\/\//, "").replace(/\/$/, "");
+  return `https://${process.env.AWS_BUCKET_NAME}.${endpointHost}/${fileName}`;
 };
 
-// Generate signed URL for secure access
-const generateSignedUrl = async (fileName, expiresIn = 24 * 60 * 60) => { // 24 hours default
-  try {
-    const command = new GetObjectCommand({
-      Bucket: process.env.AWS_BUCKET_NAME,
-      Key: fileName,
-    });
-    
-    const signedUrl = await getSignedUrl(s3, command, { expiresIn });
-    console.log(`✅ Generated signed URL for: ${fileName}`);
-    return signedUrl;
-  } catch (error) {
-    console.error(`❌ Failed to generate signed URL for ${fileName}:`, error.message);
-    // Fallback to direct URL if signed URL generation fails
-    return getPublicUrl(fileName);
-  }
+// For ecommerce applications, we need permanent public URLs that never expire
+const generatePermanentUrl = (fileName) => {
+  // Return direct public URL - no expiry, permanent access
+  return getPublicUrl(fileName);
 };
 
 // Set object ACL after upload (fallback option)
@@ -93,10 +83,10 @@ const uploadMultipart = async (file, folder, entityId) => {
       const endTime = Date.now();
       console.log(`File uploaded directly in ${(endTime - startTime) / 1000} seconds.`);
       
-      // Generate direct public URL (no expiry)
-      const publicUrl = getPublicUrl(fileName);
-      console.log(`✅ Generated permanent public URL: ${publicUrl}`);
-      return publicUrl;
+      // Generate public URL (no expiry)
+      const permanentUrl = generatePermanentUrl(fileName);
+      console.log(`✅ Generated public URL: ${permanentUrl}`);
+      return permanentUrl;
     } catch (error) {
       console.error("Direct upload error:", error);
       throw new Error("Direct upload failed.");
@@ -160,10 +150,10 @@ const uploadMultipart = async (file, folder, entityId) => {
     const endTime = Date.now();
     console.log(`Multipart upload completed in ${(endTime - startTime) / 1000} seconds.`);
     
-    // Generate direct public URL (no expiry)
-    const publicUrl = getPublicUrl(fileName);
-    console.log(`✅ Generated permanent public URL: ${publicUrl}`);
-    return publicUrl;
+    // Generate public URL (no expiry)
+    const permanentUrl = generatePermanentUrl(fileName);
+    console.log(`✅ Generated public URL: ${permanentUrl}`);
+    return permanentUrl;
   } catch (error) {
     console.error("Multipart Upload Error:", error);
     if (uploadId) {
@@ -284,5 +274,5 @@ module.exports = {
   cleanupFailedUploads,
   setObjectPublicACL,
   getPublicUrl,
-  generateSignedUrl,
+  generatePermanentUrl,
 };

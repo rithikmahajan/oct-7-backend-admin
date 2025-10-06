@@ -3,7 +3,7 @@ const fetch = require('node-fetch');
 
 const SHIPROCKET_API_BASE = "https://apiv2.shiprocket.in/v1/external";
 const SHIPROCKET_EMAIL = "contact@yoraa.in";
-const SHIPROCKET_PASSWORD = "R@2727thik";
+const SHIPROCKET_PASSWORD = "BW^54yx*quTPc5W8";
 
 async function testShiprocketLoginLogout() {
   console.log('🔐 Testing Shiprocket Login/Logout Flow...');

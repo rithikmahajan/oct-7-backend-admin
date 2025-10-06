@@ -4,6 +4,12 @@ const newItemController = require("../controllers/itemController/NewItemControll
 const recommendationController = require("../controllers/itemController/RecommendationController");
 const { locationBasedPricingMiddleware } = require("../middleware/locationPricingMiddleware");
 
+// Import the new product review controller
+const productReviewController = require("../controllers/reviewController/ProductReviewController");
+// Import the detailed rating controller
+const detailedRatingController = require("../controllers/reviewController/DetailedRatingController");
+const { verifyToken } = require("../middleware/VerifyToken");
+
 // Import bundle routes
 const bundleRoutes = require("./BundleRoutes");
 
@@ -27,7 +33,37 @@ router.get("/sale/category/:categoryId", locationBasedPricingMiddleware, (req, r
   newItemController.getSaleProductsByCategory(req, res);
 });
 
+// ===== PRODUCT REVIEW ENDPOINTS - Frontend Compatible =====
+// Get product reviews - matches frontend expectation: GET /api/products/:productId/reviews  
+router.get("/:productId/reviews", (req, res) => {
+  console.log("📝 Product reviews route hit for productId:", req.params.productId);
+  productReviewController.getProductReviews(req, res);
+});
 
+// Get product rating statistics - matches frontend expectation: GET /api/products/:productId/rating-stats
+router.get("/:productId/rating-stats", (req, res) => {
+  console.log("📊 Product rating stats route hit for productId:", req.params.productId);
+  productReviewController.getProductRatingStats(req, res);
+});
+
+// Submit product review - matches frontend expectation: POST /api/products/:productId/reviews
+router.post("/:productId/reviews", verifyToken, (req, res) => {
+  console.log("✍️ Submit product review route hit for productId:", req.params.productId);
+  productReviewController.submitProductReview(req, res);
+});
+
+// ===== DETAILED RATING ENDPOINTS - Size/Comfort/Durability =====
+// Submit detailed rating - matches frontend expectation: POST /api/products/:productId/rating
+router.post("/:productId/rating", verifyToken, (req, res) => {
+  console.log("⭐ Submit detailed rating route hit for productId:", req.params.productId);
+  detailedRatingController.submitProductRating(req, res);
+});
+
+// Get detailed ratings - matches frontend expectation: GET /api/products/:productId/detailed-ratings
+router.get("/:productId/detailed-ratings", (req, res) => {
+  console.log("📊 Get detailed ratings route hit for productId:", req.params.productId);
+  detailedRatingController.getProductDetailedRatings(req, res);
+});
 
 // Voice search endpoint - enhanced search for voice input
 // Supports both text queries and audio files (for future implementation)

@@ -106,6 +106,17 @@ app.use("/api/user", userRoutes); // User management routes (e.g., update user i
 app.use("/api/users", userRoutes); // Alias for frontend compatibility (/api/users)
 app.use("/api/items", newItemRouter); // Item management routes (e.g., products)
 app.use("/api/products", newItemRouter); // Alias for frontend compatibility
+
+// Frontend-compatible product review endpoints
+const productReviewController = require("./src/controllers/reviewController/ProductReviewController");
+const { verifyToken } = require('./src/middleware/VerifyToken');
+
+// Submit product review - POST /api/products/:productId/reviews
+app.post("/api/products/:productId/reviews", verifyToken, productReviewController.submitProductReview);
+
+// Get product reviews - GET /api/products/:productId/reviews
+app.get("/api/products/:productId/reviews", productReviewController.getProductReviews);
+
 app.use("/api/categories", CategoryRouter); // Category management routes
 app.use("/api/subcategories", SubCategoryRouter); // Subcategory management routes
 app.use("/api/wishlist", wishlistRouter); // Wishlist management routes
@@ -119,7 +130,6 @@ const testDeliveryRoutes = require("./src/routes/testDeliveryRoutes");
 app.use("/api", testDeliveryRoutes); // Test delivery options
 
 // Add specific /api/profile endpoint for frontend compatibility
-const { verifyToken } = require("./src/middleware/VerifyToken");
 const User = require("./src/models/User");
 const UserProfile = require("./src/models/UserProfile");
 const Address = require("./src/models/Address");

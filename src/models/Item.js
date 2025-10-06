@@ -129,6 +129,21 @@ const itemSchema = new mongoose.Schema(
             max: 5,
         },
         reviewText: { type: String, trim: true },
+        title: { type: String, trim: true }, // Review title (optional)
+        helpful: { type: Number, default: 0, min: 0 }, // Count of helpful votes
+        helpfulUsers: [{ 
+            type: mongoose.Schema.Types.ObjectId, 
+            ref: "User" 
+        }], // Users who marked this review as helpful
+        verified: { type: Boolean, default: true }, // Is this a verified purchase review
+        photos: [{ type: String }], // Array of photo URLs (future feature)
+        
+        // Detailed ratings (0-4 scale for size, comfort, durability)
+        size: { type: Number, min: 0, max: 4 }, // Size rating (0-4)
+        comfort: { type: Number, min: 0, max: 4 }, // Comfort rating (0-4)
+        durability: { type: Number, min: 0, max: 4 }, // Durability rating (0-4)
+        detailedRatingsSubmitted: { type: Boolean, default: false }, // Flag indicating if detailed ratings were provided
+        
         createdAt: { type: Date, default: Date.now },
         updatedAt: { type: Date, default: Date.now },
     }],

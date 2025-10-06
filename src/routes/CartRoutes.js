@@ -22,13 +22,14 @@ cartRoutes
   // Updates a specific cart item (e.g., quantity) by its ID for authenticated users only
   .patch("/:id", verifyToken, cartController.updateById)
 
+  // DELETE /api/cart/clear
+  // Clears the entire cart (supports both authenticated users and guests)
+  // IMPORTANT: This must come BEFORE the /:id route to prevent "clear" being treated as an ID
+  .delete("/clear", optionalVerifyToken, cartController.clearCart)
+
   // DELETE /api/cart/:id
   // Deletes a specific cart item by its ID for authenticated users only  
   .delete("/:id", verifyToken, cartController.deleteById)
-
-  // DELETE /api/cart/clear
-  // Clears the entire cart (supports both authenticated users and guests)
-  .delete("/clear", optionalVerifyToken, cartController.clearCart)
 
   // DELETE /api/cart/item/:itemId
   // Deletes a cart item by the associated item ID (supports both authenticated and guest users)

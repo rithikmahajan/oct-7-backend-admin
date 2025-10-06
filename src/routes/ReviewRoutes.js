@@ -39,4 +39,11 @@ router.post('/admin/:itemId/reviews', isAuthenticated, isAdmin, reviewController
 // Update review settings (admin, uses itemId)
 router.put('/admin/:itemId/review-settings', isAuthenticated, isAdmin, reviewController.updateReviewSettings);
 
+// ===== FRONTEND COMPATIBLE ENDPOINTS =====
+// Import the new product review controller for frontend-compatible endpoints
+const productReviewController = require('../controllers/reviewController/ProductReviewController');
+
+// Mark review as helpful - matches frontend expectation: POST /api/reviews/:reviewId/helpful
+router.post('/:reviewId/helpful', isAuthenticated, productReviewController.markReviewHelpful);
+
 module.exports = router;
